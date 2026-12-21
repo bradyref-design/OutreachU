@@ -9,6 +9,8 @@ OutreachU helps high school athletes run structured outreach to college coaches:
   - `js/store.js`: the only file that knows where data is saved. Change this one to move to a real server.
   - `js/templates.js`: starter cadences and made-up sample data.
   - `js/app.js`: the screens.
+  - `data/coaches.csv`: the built-in coach directory everyone sees.
+- `tools/check-coaches.js` checks a new coach list before it goes live.
 - `tests/` checks the rules in `logic.js`.
 - `collector/` is where the coach email collector goes. It hands coaches to the app as a CSV file.
 
@@ -17,6 +19,18 @@ OutreachU helps high school athletes run structured outreach to college coaches:
 `school, division, conference, state, sport, coach_name, title, email, source_url, collected_on, email_status, email_note`
 
 `email_note` is optional text saying what a guessed or shared address is based on. `email_status` is optional: `posted`, `guessed`, `shared` or `none`. The app also writes `confirmed` (the coach replied) and `bounced`. A guess never replaces a posted address, and a guess that bounced does not come back on the next import.
+
+## Refreshing the coach directory
+
+The refresh replaces one file, `app/data/coaches.csv`, and nothing else. It has the columns above plus `coach_id` (one per person per school, never reused or changed) and `status` (`active` or `left`).
+
+1. Write the full new list. People who leave stay in it as `left`. If a school's site couldn't be read, keep its previous rows.
+2. Run `node tools/check-coaches.js new.csv app/data/coaches.csv`. If it fails, stop and find out why.
+3. Copy the file over `app/data/coaches.csv`, commit it, and republish that one file to the app as `data/coaches.csv`.
+
+Each athlete's notes, stage, cadences, bounced marks and corrected emails are saved separately and joined to the directory by `coach_id`, so a refresh can't erase them. If a coach in a running cadence is marked `left`, their messages go on hold and the athlete is told.
+
+## Importing your own list
 
 Importing the same list again updates coaches and never overwrites notes, stage or "why this school".
 

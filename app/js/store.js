@@ -5,6 +5,7 @@ const Store = (() => {
   const BUCKETS = { profile: 1, cadence: 8, coach: 64, enrollment: 32 };
   const data = { profile: {}, cadence: {}, coach: {}, enrollment: {} };
   const dirty = new Set();
+  let rev = 0;
   let mode = 'loading', col = null, notify = () => {}, busy = false, journal = null;
   const hash = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   const bucket = (kind, id) => `${kind}-${hash(id) % BUCKETS[kind]}`;
@@ -12,13 +13,13 @@ const Store = (() => {
   function absorb(name, items) {
     const kind = name.split('-')[0]; if (!data[kind]) return false;
     if (JSON.stringify(contents(name)) === JSON.stringify(items)) return false;
-    for (const id in contents(name)) delete data[kind][id];
+    rev++; for (const id in contents(name)) delete data[kind][id];
     Object.assign(data[kind], structuredClone(items)); return true;
   }
   function set(kind, id, obj) {
     if (mode === 'loading') return;
     if (journal) { const k = kind + '/' + id; if (!(k in journal)) journal[k] = [kind, id, data[kind][id] && structuredClone(data[kind][id])]; }
-    if (obj) data[kind][id] = obj; else delete data[kind][id];
+    rev++; if (obj) data[kind][id] = obj; else delete data[kind][id];
     dirty.add(bucket(kind, id)); queueMicrotask(flush);
   }
   async function write(name) {
@@ -70,6 +71,7 @@ const Store = (() => {
   return {
     data, load, retry: flush,
     get mode() { return mode; },
+    get rev() { return rev; }, // goes up on every change
     all: kind => Object.values(data[kind]),
     get: (kind, id) => data[kind][id],
     put: (kind, obj) => set(kind, obj.id, obj),

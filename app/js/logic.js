@@ -146,6 +146,47 @@
     });
     return out;
   }
+
+  /* ---- The built-in coach directory ----
+     Everyone gets the same read-only list (data/coaches.csv). What an athlete adds
+     (notes, stage, a corrected email) is saved separately under the same coach id,
+     and the two are joined here each time, so replacing the list can't erase anyone's work. */
+  function readDirectory(text) {
+    const rows = parseCSV(text), head = (rows.shift() || []).map(h => h.trim().toLowerCase()), seen = new Set(), out = [];
+    if (!head.includes('school') || !head.includes('coach_name')) throw new Error('The coach directory is missing its columns');
+    for (const r of rows) {
+      const get = k => (r[head.indexOf(k)] || '').trim(), c = {};
+      for (const k of COLUMNS) if (get(k)) c[k] = get(k);
+      if (!c.school || !(c.coach_name || c.email)) continue;
+      if (!validEmail(c.email)) { delete c.email; delete c.email_status; delete c.email_note; }
+      if (!EMAIL_STATUS.includes(c.email_status) || c.email_status === 'none') delete c.email_status;
+      c.id = (get('coach_id') || [c.school, c.coach_name || c.title || c.email, c.sport].map(x => norm(x).replace(/ /g, '-')).join('.')).replace(/[^\w.:-]/g, '_');
+      if (get('status').toLowerCase() === 'left') c.gone = true;
+      if (seen.has(c.id)) continue;
+      seen.add(c.id); out.push(c);
+    }
+    return out;
+  }
+  function overlay(rec, row) {
+    const mine = new Set(rec.mine || []), out = { ...rec, listed: true };
+    for (const k of COLUMNS) if (!/^email/.test(k) && !mine.has(k) && row[k]) out[k] = row[k];
+    if (row.gone) out.gone = true;
+    // An address the athlete typed or that a coach answered from always stands.
+    const own = mine.has('email') || (rec.email && (!rec.email_status || rec.email_status === 'confirmed'));
+    if (!own) { const m = mergeCoach(rec, row); for (const k of ['email', 'email_status', 'email_note']) if (m[k]) out[k] = m[k]; else delete out[k]; }
+    return out;
+  }
+  // The athlete's records joined with the directory. People who left a school are shown
+  // only to athletes who already had something saved about them.
+  function joinDirectory(records, rows) {
+    const byId = new Map(rows.map(r => [r.id, r])), byKey = new Map(), used = new Set(), found = new Map();
+    rows.forEach(r => personKeys(r).forEach(k => { if (!byKey.has(k) || byKey.get(k).gone) byKey.set(k, r); }));
+    const claim = (rec, row) => { if (row && !used.has(row.id)) { used.add(row.id); found.set(rec.id, row); } };
+    records.forEach(rec => claim(rec, byId.get(rec.id)));
+    records.forEach(rec => { if (!found.has(rec.id) && !rec.demo) claim(rec, personKeys(rec).map(k => byKey.get(k)).find(Boolean)); });
+    return [...records.map(rec => found.has(rec.id) ? overlay(rec, found.get(rec.id)) : rec), ...rows.filter(r => !used.has(r.id) && !r.gone).map(r => ({ ...r, listed: true }))];
+  }
+
   function toCSV(coaches, columns = COLUMNS) {
     // A leading = + - @ would run as a formula in a spreadsheet, so it is made plain text.
     const q = v => { v = String(v ?? ''); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
@@ -154,5 +195,5 @@
 
   const isSpecialTeams = c => /special|kick|punt|snap/i.test(c.title || '');
 
-  return { today, addDays, daysBetween, sortSteps, nextStep, staggerStarts, FIELDS, lastName, mergeValues, fill, COLUMNS, EMAIL_STATUS, mergeCoach, validEmail, parseCSV, planImport, toCSV, isSpecialTeams };
+  return { today, addDays, daysBetween, sortSteps, nextStep, staggerStarts, FIELDS, lastName, mergeValues, fill, COLUMNS, EMAIL_STATUS, mergeCoach, validEmail, parseCSV, planImport, readDirectory, joinDirectory, toCSV, isSpecialTeams };
 });

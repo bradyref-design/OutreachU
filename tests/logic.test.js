@@ -82,3 +82,30 @@ test('a shared address on many coaches keeps every coach', () => {
   const csv = 'school,coach_name,email,email_status\n' + ['Al Fox', 'Bo Fox', 'Cy Orr'].map(n => `X U,${n},fb@x.edu,shared`).join('\n');
   assert.equal(OU.planImport(csv, [], id).add.length, 3);
 });
+
+const dir = rows => OU.readDirectory('coach_id,status,' + OU.COLUMNS.join(',') + '\n' + rows.join('\n'));
+const line = (cid, st, name, title, email, es, school = 'X U') => `${cid},${st},${school},FBS,C,FL,Football,${name},${title},${email},https://x.edu,2026-12-21,${es},`;
+test('the directory shows active coaches and hides ones who left', () => {
+  const list = OU.joinDirectory([], dir([line('a1', 'active', 'Al Fox', 'ST', 'fox@x.edu', 'posted'), line('b1', 'left', 'Bo Ray', 'HC', '', 'none')]));
+  assert.deepEqual(list.map(c => c.id), ['a1']);
+});
+test('a refresh updates the title and keeps notes, stage and history', () => {
+  const rec = { id: 'a1', school: 'X U', coach_name: 'Al Fox', sport: 'Football', title: 'ST', email: 'g@x.edu', email_status: 'guessed', why: 'w', stage: 'talking', log: [1] };
+  const [c] = OU.joinDirectory([rec], dir([line('a1', 'active', 'Al Fox', 'Head Coach', 'fox@x.edu', 'posted')]));
+  assert.deepEqual([c.title, c.email, c.email_status, c.why, c.stage, c.log], ['Head Coach', 'fox@x.edu', 'posted', 'w', 'talking', [1]]);
+});
+test("the athlete's own corrections and confirmed emails survive a refresh", () => {
+  const rows = dir([line('a1', 'active', 'Al Fox', 'HC', 'fox@x.edu', 'posted')]), base = { id: 'a1', school: 'X U', coach_name: 'Al Fox' };
+  assert.equal(OU.joinDirectory([{ ...base, title: 'Mine', mine: ['title'] }], rows)[0].title, 'Mine');
+  assert.equal(OU.joinDirectory([{ ...base, email: 'typed@x.edu', mine: ['email'] }], rows)[0].email, 'typed@x.edu');
+  assert.equal(OU.joinDirectory([{ ...base, email: 'ok@x.edu', email_status: 'confirmed' }], rows)[0].email, 'ok@x.edu');
+  assert.equal(OU.joinDirectory([{ ...base, email: 'fox@x.edu', email_status: 'bounced' }], rows)[0].email_status, 'bounced');
+});
+test('a saved coach who leaves stays visible and marked', () => {
+  const [c] = OU.joinDirectory([{ id: 'a1', school: 'X U', coach_name: 'Al Fox', why: 'w' }], dir([line('a1', 'left', 'Al Fox', 'HC', '', 'none')]));
+  assert.ok(c.gone); assert.equal(c.why, 'w');
+});
+test('a coach imported earlier is joined to the directory, not doubled', () => {
+  const list = OU.joinDirectory([{ id: 'old', school: 'X U', coach_name: 'Al Fox', sport: 'Football', why: 'w' }], dir([line('a1', 'active', 'Al Fox', 'HC', 'fox@x.edu', 'posted')]));
+  assert.deepEqual([list.length, list[0].id, list[0].title], [1, 'old', 'HC']);
+});
