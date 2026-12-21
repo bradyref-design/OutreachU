@@ -69,7 +69,7 @@
   }
 
   /* ---- Coaches and CSV ---- */
-  const COLUMNS = ['school', 'division', 'conference', 'state', 'sport', 'coach_name', 'title', 'email', 'source_url', 'collected_on', 'email_status'];
+  const COLUMNS = ['school', 'division', 'conference', 'state', 'sport', 'coach_name', 'title', 'email', 'source_url', 'collected_on', 'email_status', 'email_note'];
   // How far an address can be trusted. No status means a person typed it in.
   const EMAIL_STATUS = ['posted', 'guessed', 'shared', 'none', 'confirmed', 'bounced'];
   const validEmail = s => /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[a-z]{2,}$/i.test(s || '');
@@ -98,7 +98,8 @@
   const ALIAS = { name: 'coach_name', coach: 'coach_name', full_name: 'coach_name', email_address: 'email', university: 'school', college: 'school', role: 'title', position: 'title', source: 'source_url', url: 'source_url' };
 
   const personKeys = c => [
-    c.email && `e|${c.email.toLowerCase()}|${lastName(c.coach_name).toLowerCase()}`,
+    // Many coaches can sit behind one shared inbox, so there the full name has to match.
+    c.email && `e|${c.email.toLowerCase()}|${c.email_status === 'shared' ? norm(c.coach_name) : lastName(c.coach_name).toLowerCase()}`,
     c.coach_name && c.school && `n|${norm(c.school)}|${norm(c.coach_name)}|${norm(c.sport)}`
   ].filter(Boolean);
 
@@ -111,8 +112,8 @@
     const settled = old.email && old.email_status !== 'guessed' && old.email_status !== 'bounced';
     const keep = !row.email ? !!old.email : same ? ['confirmed', 'bounced'].includes(old.email_status) || (weak && old.email_status === 'posted') || !row.email_status
       : weak && settled && !(old.email_status === 'shared' && row.email_status === 'shared');
-    if (keep) { next.email = old.email; if (old.email_status) next.email_status = old.email_status; else delete next.email_status; }
-    else if (row.email && !row.email_status) delete next.email_status;
+    if (keep) { next.email = old.email; if (old.email_status) next.email_status = old.email_status; else delete next.email_status; if (old.email_note) next.email_note = old.email_note; else delete next.email_note; }
+    else if (row.email) { if (!row.email_status) delete next.email_status; if (!row.email_note) delete next.email_note; }
     return next;
   }
 
@@ -140,7 +141,7 @@
       if (!old) { c.id = makeId(); out.add.push(c); touched.set(c.id, c); personKeys(c).forEach(k => index.set(k, c)); return; }
       const merged = mergeCoach(old, c);
       if (!Object.keys({ ...old, ...merged }).some(k => merged[k] !== old[k])) { out.same++; return; }
-      if (touched.has(old.id)) { const t = touched.get(old.id); if (!merged.email_status) delete t.email_status; Object.assign(t, merged); return; }
+      if (touched.has(old.id)) { const t = touched.get(old.id); if (!merged.email_status) delete t.email_status; if (!merged.email_note) delete t.email_note; Object.assign(t, merged); return; }
       out.update.push(merged); touched.set(old.id, merged); personKeys(merged).forEach(k => index.set(k, merged));
     });
     return out;

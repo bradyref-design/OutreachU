@@ -14,6 +14,7 @@ const STAGES = { replied: 'Replied', talking: 'Talking', visit: 'Camp or visit',
 const PAGE = 50;
 const EMAIL = { posted: 'On the school website', confirmed: 'Confirmed, the coach replied', shared: 'Shared office address', guessed: 'Guess, may not reach anyone', bounced: 'Bounced, does not work' };
 const emailTag = c => !c.email ? '' : { guessed: '<span class="tag guess">Guess</span>', shared: '<span class="tag">Shared office</span>', bounced: '<span class="tag late">Bounced</span>' }[c.email_status] || '';
+const basis = c => c.email_note ? `Where it came from: ${esc(c.email_note.replace(/[.\s]*$/, '.'))} ` : '';
 const canEmail = c => !!c?.email && c.email_status !== 'bounced';
 let ui = { task: null, cadence: null, step: null, drafts: {}, f: {}, page: 1, picked: [], form: null };
 let state = 'loading', problem = '', plan = null, lastUndo = null, toastTimer;
@@ -98,7 +99,7 @@ function ready(t, m = message(t)) {
   const names = m.missing.map(k => OU.FIELDS[k] || k), fixProfile = m.missing.some(k => !/^(coach|school|why)/.test(k));
   const href = t.step.reply ? `https://mail.google.com/mail/u/0/#search/${encodeURIComponent('to:' + c.email)}` : `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(c.email || '')}&su=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
   return `<div class="stackv">${mail && !c.email ? `<p class="warn">There is no email address for this coach. Add one in Coach details.</p>` : ''}
-  ${!mail || !c.email ? '' : c.email_status === 'guessed' ? `<div class="note guess"><span><strong>This email is a guess.</strong> ${esc(c.email)} follows the school's usual pattern, but it isn't posted anywhere, so it may not reach anyone. If it comes back as undeliverable, tell us here.</span><button data-act="bounced">It bounced</button></div>` : c.email_status === 'shared' ? `<div class="note"><span><strong>This goes to a shared office inbox.</strong> ${esc(c.email)} is read by the whole program, so keep the coach's name in the message.</span></div>` : c.email_status === 'bounced' ? '<p class="warn">This address bounced. Add a working one in Coach details.</p>' : ''}
+  ${!mail || !c.email ? '' : c.email_status === 'guessed' ? `<div class="note guess"><span><strong>This email is a guess.</strong> ${esc(c.email)} isn't posted on the school's website, so it may not reach anyone. ${basis(c)}If it comes back as undeliverable, tell us here.</span><button data-act="bounced">It bounced</button></div>` : c.email_status === 'shared' ? `<div class="note"><span><strong>This goes to a shared office inbox.</strong> ${esc(c.email)} is read by the whole program, so keep the coach's name in the message. ${basis(c)}</span></div>` : c.email_status === 'bounced' ? '<p class="warn">This address bounced. Add a working one in Coach details.</p>' : ''}
   ${names.length ? `<p class="warn">Still blank: ${esc(names.join(', '))}. ${fixProfile ? 'Fill it in on your <a href="#profile">profile</a>, or edit' : 'Fill it in, or edit'} the message.</p>` : ''}
   ${mail && t.step.reply ? '<p class="soft">This is a follow-up. Copy it, open your last email to this coach and reply there, so the coach sees one conversation.</p>' : ''}
   <div class="row">${mail ? (t.step.reply ? `<button data-act="copy">Copy message</button><a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Find the thread in Gmail</a>` : `<a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Open in Gmail</a><button data-act="copy">Copy</button>`) : ''}
@@ -201,7 +202,7 @@ function open(name, arg, values) {
   if (values) for (const [k, v] of Object.entries(values)) { const el = dialog.querySelector(`[name="${k}"]`); if (el) el.value = v; }
 }
 const CF = [['coach_name', 'Coach name'], ['title', 'Title'], ['school', 'School'], ['email', 'Email'], ['phone', 'Phone'], ['sport', 'Sport'], ['division', 'Division'], ['conference', 'Conference'], ['state', 'State'], ['source_url', 'Web page this came from']];
-const coachForm = c => `<div class="two">${CF.map(([k, l]) => `<label>${l}<input name="${k}" value="${esc(c[k])}"${k === 'school' ? ' required' : ''}></label>`).join('')}<label>How sure is the email?<select name="email_status">${opt('', 'Added by hand', c.email_status)}${Object.entries(EMAIL).map(([k, v]) => opt(k, v, c.email_status)).join('')}</select></label></div><label>Why this school? One sentence for your emails<input name="why" value="${esc(c.why)}"></label><p class="warn" id="form-error"></p>`;
+const coachForm = c => `<div class="two">${CF.map(([k, l]) => `<label>${l}<input name="${k}" value="${esc(c[k])}"${k === 'school' ? ' required' : ''}></label>`).join('')}<label>How sure is the email?<select name="email_status">${opt('', 'Added by hand', c.email_status)}${Object.entries(EMAIL).map(([k, v]) => opt(k, v, c.email_status)).join('')}</select></label></div>${c.email_note ? `<p class="soft">${basis(c)}</p>` : ''}<label>Why this school? One sentence for your emails<input name="why" value="${esc(c.why)}"></label><p class="warn" id="form-error"></p>`;
 const DIALOGS = {
   coach(id) {
     const c = id ? Store.get('coach', id) : { sport: profile().sport || 'Football' }; if (!c) return '';
@@ -307,7 +308,7 @@ document.addEventListener('submit', e => {
     change(old ? 'Coach saved' : 'Coach added', () => {
       const next = { ...old, ...c, id: id || uid() }; if (note) next.log = logged(next, note);
       if (c.stage && c.stage !== old?.stage) { next.log = logged(next, `Moved to ${STAGES[c.stage]}`); if (c.stage !== 'closed') next.replied = true; const a = activeFor(id); if (a) edit('enrollment', a.id, { status: 'replied' }); }
-      if (old && c.email !== (old.email || '') && c.email_status === (old.email_status || '')) next.email_status = ''; // a newly typed address doesn't inherit the old one's label
+      if (old && c.email !== (old.email || '') && c.email_status === (old.email_status || '')) { next.email_status = ''; delete next.email_note; } // a newly typed address doesn't inherit the old one's label
       if (!next.email_status) delete next.email_status;
       if (next.email_status === 'bounced') { const a = activeFor(id); if (a) edit('enrollment', a.id, { status: 'stopped' }); }
       Store.put('coach', next); });

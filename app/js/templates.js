@@ -34,7 +34,7 @@ function sampleData(uid, today, addDays) {
     ['Quarry Hill College', 'D3', 'Harbor', 'NY', 'Alex Prentiss', 'Special Teams Coordinator', 'I want a small campus where I can also play club soccer.'] ];
   const coaches = raw.map(([school, division, conference, state, coach_name, title, why]) => ({ id: uid(), demo: true, sport: 'Football', school, division, conference, state, coach_name, title, why,
     email: `${coach_name.replace(/ Jr\.$/, '').toLowerCase().replace(/\W+/g, '.')}@example.edu`, collected_on: today }));
-  coaches.forEach((c, i) => { c.email_status = i === 0 || i === 5 ? 'guessed' : 'posted'; });
+  coaches.forEach((c, i) => { c.email_status = i === 0 || i === 5 ? 'guessed' : 'posted'; if (c.email_status === 'guessed') c.email_note = 'Follows first.last, used by 5 of 6 listed emails'; });
   Object.assign(coaches[7], { email: 'football@example.edu', email_status: 'shared' });
   coaches[3].stage = 'talking';
   const cadence = { ...copyTemplate(TEMPLATES[0], uid), demo: true }, s = cadence.steps;

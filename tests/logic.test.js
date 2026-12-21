@@ -71,3 +71,14 @@ test('a posted address replaces a guess, and a bounced guess stays bounced', () 
   assert.deepEqual(reimport({ email: 'g@x.edu', email_status: 'bounced' }, 'g@x.edu', 'guessed'), ['g@x.edu', 'bounced']);
   assert.deepEqual(reimport({ email: 'g@x.edu', email_status: 'bounced' }, 'h@x.edu', 'guessed'), ['h@x.edu', 'guessed']);
 });
+
+test('the note about an address follows that address', () => {
+  const old = { id: '1', school: 'X U', coach_name: 'Al Fox', email: 'g@x.edu', email_status: 'guessed', email_note: 'flast' };
+  assert.equal(OU.mergeCoach(old, { email: 'real@x.edu', email_status: 'posted' }).email_note, undefined);
+  assert.equal(OU.mergeCoach({ ...old, email: 'real@x.edu', email_status: 'posted', email_note: undefined }, { email: 'g@x.edu', email_status: 'guessed', email_note: 'flast' }).email_note, undefined);
+  assert.equal(OU.mergeCoach(old, { email: 'g@x.edu', email_status: 'guessed', email_note: 'first.last' }).email_note, 'first.last');
+});
+test('a shared address on many coaches keeps every coach', () => {
+  const csv = 'school,coach_name,email,email_status\n' + ['Al Fox', 'Bo Fox', 'Cy Orr'].map(n => `X U,${n},fb@x.edu,shared`).join('\n');
+  assert.equal(OU.planImport(csv, [], id).add.length, 3);
+});
