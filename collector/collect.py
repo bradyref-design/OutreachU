@@ -8,8 +8,14 @@ Rules it follows:
 - reads only schools marked "ok" in the terms column of schools.csv, meaning a
   person has checked that the site's terms of use allow it
 - waits between requests to the same site (5 seconds, or longer if robots.txt asks)
-- records an email only when the page shows it; never guesses one, and never
-  decodes addresses that a site has deliberately hidden from automated tools
+- labels every email in the email_status column:
+    posted   the site shows this address for this person
+    guessed  built from the pattern of listed addresses at the same school;
+             nobody has confirmed that it exists, so it may bounce
+    shared   an office inbox, not the person's own address
+    none     nothing listed and no clear pattern to guess from
+  email_note says what a guess or shared address is based on
+- never decodes addresses that a site has deliberately hidden from automated tools
 """
 import collections
 import csv
@@ -17,6 +23,7 @@ import datetime
 import re
 import sys
 import time
+import unicodedata
 import urllib.robotparser
 from urllib.parse import urljoin, urlsplit
 
@@ -27,7 +34,7 @@ AGENT = "CoachContactCollector/0.1"
 DELAY = 5
 MAX_PROFILES = 60
 FIELDS = ["school", "division", "conference", "state", "sport", "coach_name",
-          "title", "email", "source_url", "collected_on"]
+          "title", "email", "source_url", "collected_on", "email_status", "email_note"]
 EMAIL = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 PROFILE = re.compile(r"/(?:staff-directory|roster/(?:coaches|staff))/[^/]+/\d+/?$|/staff/[^/?#]+/?$|(?:staff|coaches)\.aspx\?(?:staff|rc)=\d+")
 TITLE = re.compile(r"coach|coordinator|director|analyst|assistant|manager|recruit|"
@@ -38,6 +45,21 @@ TITLE = re.compile(r"coach|coordinator|director|analyst|assistant|manager|recrui
 NOT_COACHING = re.compile(r"trainer|therap|medicine|nutrition|graphic|creative|content|"
                           r"administrative (?:assistant|support)|equipment|video|communications", re.I)
 SHARED = re.compile(r"^(?:info|tickets?|athletics?|support|contact|webmaster|compliance|media|help|football|recruiting)[^@]*@", re.I)
+
+
+OFFICE = re.compile(r"^(?:[a-z]*football|recruiting|fbrecruiting|athletics?|info)@", re.I)
+MIN_MATCHES = 3     # listed addresses that must share a pattern before guessing
+MIN_SHARE = 0.75    # and the share of that school's listed addresses they must be
+PATTERNS = {
+    "first.last": lambda f, l: f"{f}.{l}",
+    "firstlast": lambda f, l: f + l,
+    "first_last": lambda f, l: f"{f}_{l}",
+    "flast": lambda f, l: f[0] + l,
+    "f.last": lambda f, l: f"{f[0]}.{l}",
+    "lastf": lambda f, l: l + f[0],
+    "last": lambda f, l: l,
+    "first": lambda f, l: f,
+}
 
 
 class Site:
@@ -144,6 +166,62 @@ def profile_email(html, name):
     return matches[0] if len(matches) == 1 else ""
 
 
+def name_parts(name):
+    """(first, last) in plain lowercase letters, or None"""
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    words = [re.sub(r"[^a-z]", "", w) for w in plain.split()]
+    words = [w for w in words if w and w not in ("jr", "sr", "ii", "iii", "iv")]
+    return (words[0], words[-1]) if len(words) > 1 else None
+
+
+def find_pattern(rows):
+    """(pattern, domain, matches, listed) shared by the school's addresses, or None"""
+    listed = [(name_parts(r["coach_name"]), *r["email"].split("@")) for r in rows if r["email"]]
+    fits = collections.Counter((p, domain) for parts, local, domain in listed if parts
+                               for p, build in PATTERNS.items() if build(*parts) == local)
+    if not fits:
+        return None
+    (pattern, domain), n = fits.most_common(1)[0]
+    if n < MIN_MATCHES or n / len(listed) < MIN_SHARE:
+        return None
+    return pattern, domain, n, len(listed)
+
+
+def office_inbox(html):
+    """The program's general address from anywhere on the page, or ''"""
+    mails = [m for m in emails_in(BeautifulSoup(html, "lxml")) if OFFICE.match(m)]
+    mails.sort(key=lambda m: not re.match(r"[a-z]*football@|.*recruiting@", m))
+    return mails[0] if mails else ""
+
+
+def label_emails(rows, office=""):
+    """Fill gaps with labelled guesses or the office inbox. Rows are one school's."""
+    counts = collections.Counter(r["email"] for r in rows if r["email"])
+    for r in rows:
+        r["email_status"], r["email_note"] = ("posted", "") if r["email"] else ("none", "")
+        if r["email"] and (counts[r["email"]] > 1 or SHARED.match(r["email"])):
+            r["email_status"], r["email_note"] = "shared", "Office inbox listed for this person"
+    personal = [r for r in rows if r["email_status"] == "posted"]
+    found = find_pattern(personal)
+    guesses = {}
+    if found:
+        pattern, domain, n, total = found
+        for i, r in enumerate(rows):
+            parts = name_parts(r["coach_name"])
+            if r["email_status"] == "none" and parts:
+                guesses[i] = f"{PATTERNS[pattern](*parts)}@{domain}"
+    clash = collections.Counter(guesses.values()) + counts
+    for i, r in enumerate(rows):
+        if r["email_status"] != "none":
+            continue
+        if i in guesses and clash[guesses[i]] == 1:
+            r.update(email=guesses[i], email_status="guessed",
+                     email_note=f"Unconfirmed, may bounce. Follows {pattern}, used by {n} of {total} listed emails")
+        elif office:
+            r.update(email=office, email_status="shared", email_note="General inbox shown on the staff page")
+    return rows
+
+
 def collect(row, site):
     url, html = site.get(row["url"])
     people = [p for p in parse_list(html, url) if not NOT_COACHING.search(p["title"])]
@@ -162,12 +240,7 @@ def collect(row, site):
         out.append({**{k: row[k] for k in FIELDS[:5]}, "coach_name": p["name"],
                     "title": p["title"], "email": p["email"], "source_url": source,
                     "collected_on": datetime.date.today().isoformat()})
-    # an address found for several people is an office inbox, not theirs
-    counts = collections.Counter(r["email"] for r in out)
-    for r in out:
-        if r["email"] and counts[r["email"]] > 1:
-            r["email"] = ""
-    return out
+    return label_emails(out, office_inbox(html))
 
 
 def main(src, dst):
@@ -186,7 +259,8 @@ def main(src, dst):
             print(f"  skipped: {e}", file=sys.stderr)
             failed += 1
             continue
-        print(f"  {len(got)} people, {sum(bool(r['email']) for r in got)} with email", file=sys.stderr)
+        print(f"  {len(got)} people, " +
+              ", ".join(f"{n} {s}" for s, n in collections.Counter(r["email_status"] for r in got).items()), file=sys.stderr)
         rows += got
     if not rows:
         sys.exit("Nothing collected; no file written.")
