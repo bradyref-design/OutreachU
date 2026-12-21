@@ -1,37 +1,58 @@
 /* Cadence templates people can copy, and the optional sample data. */
 const TEMPLATES = [
-  { name: 'First introduction', about: 'Four emails and a call over two weeks. A good first cadence for most schools.', steps: [
-    { day: 1, type: 'email', subject: '{{grad_year}} {{position}} interested in {{school}} - {{full_name}}',
-      body: "Coach {{coach_last_name}},\n\nMy name is {{full_name}} and I'm a {{grad_year}} {{position}} at {{high_school}} in {{hometown}}.\n\n{{why_school}}\n\nA little about me: {{height}}, {{weight}}, {{gpa}} GPA. {{top_numbers}}.\n\nHere is my film: {{film_link}}\n\nWhat do you look for in a {{position}} in the {{grad_year}} class?\n\nThank you for your time,\n{{full_name}}\n{{phone}}" },
-    { day: 4, type: 'email', reply: true, subject: '', body: "Coach {{coach_last_name}},\n\nI wanted to follow up on my note from earlier this week. My film is here if it's helpful: {{film_link}}\n\nIs there anything else you'd like to see from me?\n\nThank you,\n{{full_name}}" },
-    { day: 7, type: 'call', subject: 'Call the football office', body: "Hi, this is {{full_name}}, a {{grad_year}} {{position}} from {{high_school}}. I emailed Coach {{coach_last_name}} this week and wanted to introduce myself. Is there a good time to reach the coach, or a better person for {{position}} recruiting?" },
-    { day: 10, type: 'email', reply: true, subject: '', body: "Coach {{coach_last_name}},\n\nAre you holding any camps or evaluation days where I could work in front of your staff? I would like to compete in person at {{school}}.\n\nThank you,\n{{full_name}}\n{{phone}}" },
-    { day: 14, type: 'social', subject: 'Follow the coach and program', body: 'Follow Coach {{coach_last_name}} and the {{school}} program account. Leave a genuine comment on something recent if you have one.' } ] },
+  { name: 'First introduction', about: 'A short first email, two follow-ups and a call over two weeks. Good for most schools.', steps: [
+    { day: 1, type: 'email', subject: '{{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I want to play for {{school}}. {{season_line}} {{why_school}} I wanted to know what your needs are for {{grad_year}}.\n\nMy film is linked below and I would love to connect over the phone to talk more.\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
+    { day: 4, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nDid you get a chance to watch my film? {{film_link}}\n\nWhere do you stand at {{position}} for {{grad_year}}?\n\nBest,\n{{first_name}}" },
+    { day: 7, type: 'call', subject: 'Call the football office', body: "Hi, this is {{full_name}}, {{a_position}} from {{high_school}}. I emailed Coach {{coach_last_name}} this week about {{school}}'s needs for {{grad_year}}. When is a good time to catch the coach?" },
+    { day: 10, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nI want to compete in front of your staff. Which of your camps should I be at?\n\nBest,\n{{first_name}}\n{{phone}}" },
+    { day: 14, type: 'social', subject: 'Follow the coach and program', body: 'Follow Coach {{coach_last_name}} and the {{school}} program account. Watch for roster news you can use in your next email.' } ] },
   { name: 'New film update', about: 'Three light touches for coaches who already know your name.', steps: [
-    { day: 1, type: 'email', subject: 'New film - {{full_name}}, {{grad_year}} {{position}}', body: "Coach {{coach_last_name}},\n\nI have new film to share: {{film_link}}\n\nCurrent numbers: {{top_numbers}}.\n\n{{why_school}}\n\nI'd appreciate any feedback you have.\n\nThank you,\n{{full_name}}\n{{phone}}" },
-    { day: 6, type: 'email', reply: true, subject: '', body: "Coach {{coach_last_name}},\n\nJust making sure my new film reached you: {{film_link}}\n\nWhat would you want to see me improve before next season?\n\nThank you,\n{{full_name}}" },
-    { day: 12, type: 'call', subject: 'Short check-in call', body: 'Ask whether the coach had a chance to see the new film, and what the next step would be.' } ] },
-  { name: 'Before and after a camp', about: 'Introduce yourself before you arrive and follow up while they remember you.', steps: [
-    { day: 1, type: 'email', subject: 'Attending your camp - {{full_name}}, {{grad_year}} {{position}}', body: "Coach {{coach_last_name}},\n\nI'm registered for your upcoming camp and wanted to introduce myself first. I'm a {{grad_year}} {{position}} at {{high_school}}.\n\n{{why_school}}\n\nMy film: {{film_link}}\n\nI'm looking forward to working with your staff.\n\n{{full_name}}\n{{phone}}" },
-    { day: 8, type: 'task', subject: 'Write down what you worked on at camp', body: 'Note one thing Coach {{coach_last_name}} told you. Use it in the thank-you email.' },
-    { day: 9, type: 'email', reply: true, subject: '', body: "Coach {{coach_last_name}},\n\nThank you for having me at camp. I learned a lot from working with your staff.\n\nWhere do you see me on your {{grad_year}} board, and what should I work on next?\n\nThank you,\n{{full_name}}" } ] }
+    { day: 1, type: 'email', subject: 'New film: {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI have new film, linked below. {{season_line}} {{why_school}}\n\nWhat would you want to see from me next?\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
+    { day: 6, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nWhat did you think of the new film? {{film_link}}\n\nI can talk any evening this week.\n\nBest,\n{{first_name}}\n{{phone}}" },
+    { day: 12, type: 'call', subject: 'Short check-in call', body: 'Ask what the coach thought of the new film, and what the next step would be.' } ] },
+  { name: 'Before and after a camp', about: 'Get on their radar before you arrive and write back while they remember you.', steps: [
+    { day: 1, type: 'email', subject: 'At your camp: {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I will be at your camp. {{season_line}} {{why_school}}\n\nWhat do you want to see from {{a_position}} that day? My film is linked below.\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
+    { day: 8, type: 'task', subject: 'Write down what you worked on at camp', body: 'Note one thing Coach {{coach_last_name}} told you. Use it in the next email.' },
+    { day: 9, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nThank you for the work at camp. Where do I stand with you for {{grad_year}}?\n\nI would love to talk by phone this week.\n\nBest,\n{{first_name}}\n{{phone}}" } ] }
 ];
+
+/* Examples shown as hints. Athletes write their own; nothing here goes into an email. */
+const POSITIONS = [
+  [/kick/i, 'Consistent from 50', 'This season I was 9/10 on field goals and 100 percent within 40.', ['Field goals made', 'Longest field goal', 'Kickoff average', 'Kickoff hang time']],
+  [/punt/i, '43-yard average, 4.4 hang time', 'This season I averaged 43 yards and put 14 punts inside the 20.', ['Punt average', 'Hang time', 'Punts inside the 20']],
+  [/snap/i, '0.70 snaps, no misses', 'This season I had 61 punt snaps and none were off target.', ['Punt snap time', 'Field goal snap time', '40-yard dash']],
+  [/quarterback|^qb/i, '68 percent as a junior', 'This season I completed 68 percent with 24 touchdowns and 5 interceptions.', ['Completion percentage', 'Passing yards', 'Touchdowns to interceptions', '40-yard dash']],
+  [/running|^rb|fullback/i, '7.1 yards a carry', 'This season I ran for 1,240 yards at 7.1 a carry.', ['Rushing yards', 'Yards per carry', '40-yard dash', 'Bench press']],
+  [/receiver|^wr|tight end|^te/i, '4.5 and 61 catches', 'This season I had 61 catches for 980 yards.', ['Catches', 'Receiving yards', '40-yard dash', 'Vertical jump']],
+  [/offensive (line|tackle|guard)|^ol|^guard|^center|offensive lineman/i, 'One sack allowed in 12 games', 'This season I started 12 games at left tackle and allowed one sack.', ['Sacks allowed', 'Games started', 'Bench press', 'Squat']],
+  [/defensive (line|end|tackle)|^dl|^de|edge|nose/i, '11 sacks in 12 games', 'This season I had 11 sacks and 19 tackles for loss.', ['Sacks', 'Tackles for loss', '40-yard dash', 'Bench press']],
+  [/linebacker|^lb/i, '112 tackles, 4.6 speed', 'This season I had 112 tackles and 14 for loss.', ['Tackles', 'Tackles for loss', '40-yard dash', 'Squat']],
+  [/corner|safety|back|^cb|^db/i, '6 interceptions, 4.5 speed', 'This season I had 6 interceptions and allowed two touchdowns.', ['Interceptions', 'Pass breakups', '40-yard dash', 'Vertical jump']]
+];
+const positionHints = p => { const [, proof, season, metrics] = POSITIONS.find(x => x[0].test(p || '')) || [0, 'Your best number in a few words', 'This season I...', ['40-yard dash', 'Bench press', 'Vertical jump']]; return { proof, season, metrics }; };
+
+/* The first release's wording, by fingerprint, so cadences still using it can be offered the new one. */
+const fingerprint = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const OLD_STEPS = { 1969438196: [0, 0], 3846312976: [0, 1], 2603997981: [0, 2], 466713643: [0, 3], 1382973654: [0, 4], 3026333106: [1, 0], 337044440: [1, 1], 894423142: [1, 2], 638165232: [2, 0], 282097778: [2, 1], 3070010344: [2, 2] };
+const oldSteps = cadence => cadence.steps.filter(s => OLD_STEPS[fingerprint(s.body || '')]);
+const refreshStep = s => { const at = OLD_STEPS[fingerprint(s.body || '')]; if (!at) return s; const { subject, body } = TEMPLATES[at[0]].steps[at[1]]; return { ...s, subject, body }; };
 
 /* Every school, person and address here is invented. example.edu can't receive mail. */
 function sampleData(uid, today, addDays) {
   const profile = { demo: true, name: 'Jordan Avery', sport: 'Football', position: 'Kicker', grad_year: '2028', high_school: 'Cedar Ridge High School', hometown: 'Ocala, FL', height: "5'11\"", weight: '175 lbs', gpa: '3.7', email: 'jordan@example.com', phone: '555-0142',
+    proof: '48-yard field goal', season_line: 'This season I was 11/13 on field goals and perfect inside 40.',
     bio: 'Two-year varsity starter on field goals and kickoffs. I also play soccer and plan to study business.',
     metrics: [{ label: 'Longest field goal', value: '48 yards' }, { label: 'Kickoff average', value: '62 yards' }, { label: 'Hang time', value: '3.8 seconds' }, { label: '40-yard dash', value: '4.9' }],
     films: [{ label: 'Junior season highlights', url: 'https://example.com/jordan-avery-film' }] };
   const raw = [
-    ['Harlow State', 'FCS', 'Coastal Plains', 'FL', 'Marcus Bell', 'Special Teams Coordinator', 'Your specialists coach themselves on film every week, and that is how I like to train.'],
+    ['Harlow State', 'FCS', 'Coastal Plains', 'FL', 'Marcus Bell', 'Special Teams Coordinator', 'I saw your starting kicker is a senior this fall.'],
     ['Harlow State', 'FCS', 'Coastal Plains', 'FL', 'Dana Whitfield', 'Director of Recruiting', ''],
-    ['Tamarack University', 'FBS', 'Great Basin', 'UT', 'Chris Okafor', 'Special Teams Coordinator / Tight Ends', 'I watched your spring game and liked how much time the kicking game got.'],
+    ['Tamarack University', 'FBS', 'Great Basin', 'UT', 'Chris Okafor', 'Special Teams Coordinator / Tight Ends', 'I saw you are losing your kickoff specialist to the portal.'],
     ['Port Ellery College', 'D3', 'Harbor', 'MA', 'Sam Lindqvist', 'Head Coach', ''],
-    ['Northvale Tech', 'D2', 'Iron Valley', 'PA', 'Terry Mason Jr.', 'Special Teams / Running Backs', 'Northvale has the business program I want, and your kicker graduates the year I arrive.'],
+    ['Northvale Tech', 'D2', 'Iron Valley', 'PA', 'Terry Mason Jr.', 'Special Teams / Running Backs', 'I saw your kicker graduates the spring before I would get there.'],
     ['Sable Creek University', 'FCS', 'Coastal Plains', 'GA', 'Robin Castellano', 'Kicking Specialists Coach', ''],
     ['Westbrook A&T', 'FBS', 'Great Basin', 'NV', 'Lee Donnelly', 'Assistant Special Teams Coach', ''],
-    ['Quarry Hill College', 'D3', 'Harbor', 'NY', 'Alex Prentiss', 'Special Teams Coordinator', 'I want a small campus where I can also play club soccer.'] ];
+    ['Quarry Hill College', 'D3', 'Harbor', 'NY', 'Alex Prentiss', 'Special Teams Coordinator', 'I saw you only carried one kicker last season.'] ];
   const coaches = raw.map(([school, division, conference, state, coach_name, title, why]) => ({ id: uid(), demo: true, sport: 'Football', school, division, conference, state, coach_name, title, why,
     email: `${coach_name.replace(/ Jr\.$/, '').toLowerCase().replace(/\W+/g, '.')}@example.edu`, collected_on: today }));
   coaches.forEach((c, i) => { c.email_status = i === 0 || i === 5 ? 'guessed' : 'posted'; if (c.email_status === 'guessed') c.email_note = 'Follows first.last, used by 5 of 6 listed emails'; });

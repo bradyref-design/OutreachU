@@ -52,6 +52,14 @@ function message(t) {
   return { subject, body, missing: [...new Set([...(subject + body).matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map(m => m[1]))] };
 }
 
+const isFirst = t => t.step.type === 'email' && !t.step.reply;
+function checks(t, m) {
+  if (t.step.type !== 'email') return [];
+  const key = s => String(s || '').toLowerCase().replace(/\W+/g, ' ').trim(), why = key(t.coach.why);
+  const twin = why && isFirst(t) && allCoaches().find(c => c.school !== t.coach.school && key(c.why) === why);
+  return OU.review({ ...m, first: isFirst(t), why: t.coach.why, school: t.coach.nick || OU.shortSchool(t.coach.school), alsoAt: twin && OU.shortSchool(twin.school) });
+}
+
 /* ---- Changing the data, always with an undo ---- */
 function change(text, fn) { const undo = Store.change(fn); toast(text, undo); render(); }
 function toast(text, undo) {
@@ -76,7 +84,8 @@ function render() {
   }
   const banner = Store.mode === 'cloud' ? '' : `<div class="note bad">${Store.mode === 'browser' ? 'Your work is being saved in this browser only.' : 'Your work can\'t be saved here and will be gone when you close this page.'} Open OutreachU while signed in to Claude to keep it in your account.</div>`;
   const demo = hasDemo() ? `<div class="note"><span>You are looking at sample data. The people and schools are made up.</span><button data-act="clear-demo" class="push">Remove sample data</button></div>` : '';
-  main.innerHTML = banner + demo + { today: todayView, coaches: coachesView, cadences: cadencesView, profile: profileView, progress: progressView }[v](t);
+  const old = (v === 'today' || v === 'cadences') && cadences().some(c => oldSteps(c).length) ? '<div class="note"><span>The email templates are now shorter and more personal. Your cadences still have the old wording. Emails you edited yourself won\'t change.</span><button data-act="new-wording" class="push">Use the new wording</button></div>' : '';
+  main.innerHTML = banner + demo + old + { today: todayView, coaches: coachesView, cadences: cadencesView, profile: profileView, progress: progressView }[v](t);
 }
 function saved() { const p = $('#saved'); if (p) p.innerHTML = problem ? `${esc(problem)} <button data-act="retry">Try again</button>` : 'We turn recruiting into a system.'; }
 
@@ -98,22 +107,28 @@ function left() {
   return Store.all('enrollment').filter(e => e.status === 'active' && coachById(e.coachId)?.gone).map(e => { const c = coachById(e.coachId); return `<div class="note guess"><span><strong>${esc(c.coach_name || 'This coach')} is no longer listed at ${esc(c.school)}.</strong> Their messages are on hold.</span><button data-act="coach" data-id="${c.id}">Coach details</button><button data-act="unenroll" data-id="${e.id}">Take out of cadence</button></div>`; }).join('');
 }
 function composer(t) {
-  const m = message(t), c = t.coach, mail = t.step.type === 'email', needsWhy = /\{\{\s*why_school/.test(t.step.body) && !ui.drafts[t.id];
+  const m = message(t), c = t.coach, mail = t.step.type === 'email', call = c.nick || OU.shortSchool(c.school), web = q => `https://www.google.com/search?q=${encodeURIComponent(`${c.school} ${c.sport || 'football'} ${q}`)}`, pos = profile().position?.toLowerCase() || 'player';
   return `<section class="composer" aria-label="Next message">
   <div class="row"><div><h2>${esc(c.coach_name || c.school)}</h2><p class="soft">${esc([c.title, c.school, c.division].filter(Boolean).join(' · '))}</p></div><button class="quiet push" data-act="coach" data-id="${c.id}">Coach details</button></div>
   <div class="row"><div class="dots" aria-hidden="true">${Array.from({ length: t.total }, (_, i) => `<i class="${i < t.number - 1 ? 'done' : i === t.number - 1 ? 'now' : ''}"></i>`).join('')}</div><span class="soft">${TYPES[t.step.type]} on day ${t.step.day} of ${esc(t.cadence.name)}</span></div>
-  ${needsWhy ? `<label>Why ${esc(c.school)}? One honest sentence only you could write<input id="why" data-in="why" data-id="${c.id}" value="${esc(c.why)}" placeholder="Something specific about the program, staff or school"></label>` : ''}
+  ${isFirst(t) ? `<div class="reason"><label>What did you see at ${esc(call)}? One sentence that is only true there<input id="why" data-in="why" data-id="${c.id}" value="${esc(c.why)}" placeholder="Example: I saw you are losing a ${esc(pos)} to the portal."></label>
+  <p class="soft">Look it up first: <a href="${esc(web('roster ' + pos))}" target="_blank" rel="noopener">who plays your position</a>, <a href="${esc(web('transfer portal ' + pos))}" target="_blank" rel="noopener">who is leaving</a>, <a href="${esc(web('camp dates'))}" target="_blank" rel="noopener">camp dates</a>. Only write what you checked.</p></div>` : ''}
   ${mail && !t.step.reply ? `<label>Subject<input id="subject" data-in="subject" value="${esc(m.subject)}"></label>` : mail ? '' : `<h3>${esc(m.subject || TYPES[t.step.type])}</h3>`}
   <label>${mail ? 'Message' : t.step.type === 'call' ? 'What to say' : 'What to do'}<textarea id="body" data-in="body"${mail ? '' : ' style="min-height:130px"'}>${esc(m.body)}</textarea></label>
   <div id="ready">${ready(t, m)}</div></section>`;
 }
+function reviewBox(found, n) {
+  const list = (level, title) => { const x = found.filter(f => f.level === level); return x.length ? `<div class="review ${level}"><h3>${title}</h3><ul>${x.map(f => `<li>${esc(f.text)}</li>`).join('')}</ul></div>` : ''; };
+  return list('stop', 'Fix before you send') + list('fix', 'Could be stronger') || (n ? `<p class="soft">${n} words. Nothing to fix.</p>` : '');
+}
 function ready(t, m = message(t)) {
-  const mail = t.step.type === 'email', c = t.coach, off = mail && (m.missing.length || !canEmail(c)) ? ' off" aria-disabled="true" tabindex="-1' : '';
-  const names = m.missing.map(k => OU.FIELDS[k] || k), fixProfile = m.missing.some(k => !/^(coach|school|why)/.test(k));
+  const mail = t.step.type === 'email', c = t.coach, found = checks(t, m), stops = found.filter(x => x.level === 'stop'), off = mail && (m.missing.length || stops.length || !canEmail(c)) ? ' off" aria-disabled="true" tabindex="-1' : '';
+  const names = m.missing.filter(k => k !== 'why_school' || !isFirst(t)).map(k => OU.FIELDS[k] || k), fixProfile = m.missing.some(k => !/^(coach|school|why)/.test(k));
   const href = t.step.reply ? `https://mail.google.com/mail/u/0/#search/${encodeURIComponent('to:' + c.email)}` : `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(c.email || '')}&su=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
   return `<div class="stackv">${mail && !c.email ? `<p class="warn">There is no email address for this coach. Add one in Coach details.</p>` : ''}
   ${!mail || !c.email ? '' : c.email_status === 'guessed' ? `<div class="note guess"><span><strong>This email is a guess.</strong> ${esc(c.email)} isn't posted on the school's website, so it may not reach anyone. ${basis(c)}If it comes back as undeliverable, tell us here.</span><button data-act="bounced">It bounced</button></div>` : c.email_status === 'shared' ? `<div class="note"><span><strong>This goes to a shared office inbox.</strong> ${esc(c.email)} is read by the whole program, so keep the coach's name in the message. ${basis(c)}</span></div>` : c.email_status === 'bounced' ? '<p class="warn">This address bounced. Add a working one in Coach details.</p>' : ''}
   ${names.length ? `<p class="warn">Still blank: ${esc(names.join(', '))}. ${fixProfile ? 'Fill it in on your <a href="#profile">profile</a>, or edit' : 'Fill it in, or edit'} the message.</p>` : ''}
+  ${reviewBox(found, m.missing.length ? 0 : OU.words(m.body))}
   ${mail && t.step.reply ? '<p class="soft">This is a follow-up. Copy it, open your last email to this coach and reply there, so the coach sees one conversation.</p>' : ''}
   <div class="row">${mail ? (t.step.reply ? `<button data-act="copy">Copy message</button><a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Find the thread in Gmail</a>` : `<a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Open in Gmail</a><button data-act="copy">Copy</button>`) : ''}
   ${t.step.type === 'call' && c.phone ? `<a class="btn" href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}
@@ -167,9 +182,11 @@ function lane(c) {
   const steps = OU.sortSteps(c.steps), end = Math.max(7, ...steps.map(s => s.day)), x = d => (d - 1) / Math.max(1, end - 1) * 100, tick = end > 60 ? 7 : 1; let prev = -99;
   return `<div class="lane"><div class="in"><div class="rail"></div>${Array.from({ length: Math.ceil(end / tick) }, (_, i) => i * tick + 1).map(d => `<i class="${(d - 1) % 7 ? '' : 'w'}" style="left:${x(d)}%"></i>`).join('')}${steps.map((s, i) => { const lab = x(s.day) - prev > 9; if (lab) prev = x(s.day); return `${lab ? `<span style="left:${x(s.day)}%">Day ${s.day}</span>` : ''}<button data-act="step" data-id="${s.id}" class="${ui.step === s.id ? 'sel' : ''}" style="left:${x(s.day)}%" aria-label="Step ${i + 1}, ${TYPES[s.type]}, day ${s.day}">${TYPES[s.type][0]}</button>`; }).join('')}</div></div>`;
 }
+const stepReview = s => reviewBox(OU.review({ subject: s.subject, body: s.body, first: !s.reply, template: true }), 0);
 function stepCard(s, i) {
   const mail = s.type === 'email';
   return `<article class="step${ui.step === s.id ? ' sel' : ''}" id="step-${s.id}"><label>Day<input id="day-${s.id}" type="number" min="1" max="365" data-step="day" data-id="${s.id}" value="${s.day}"></label><div class="stackv"><div class="top"><label>Step ${i + 1}<select id="type-${s.id}" data-step="type" data-id="${s.id}">${Object.entries(TYPES).map(([k, v]) => opt(k, v, s.type)).join('')}</select></label>${mail && s.reply ? '<span class="soft" style="align-self:center">Sent as a reply to your last email</span>' : `<label>${mail ? 'Subject' : 'Title'}<input id="subj-${s.id}" data-step="subject" data-id="${s.id}" value="${esc(s.subject)}"></label>`}<button class="quiet danger" data-act="delete-step" data-id="${s.id}">Remove</button></div>
+  ${mail ? `<div id="rev-${s.id}">${stepReview(s)}</div>` : ''}
   ${mail && i ? `<label class="check"><input type="checkbox" data-step="reply" data-id="${s.id}"${s.reply ? ' checked' : ''}> Send as a reply in the same conversation</label>` : ''}
   <label>${mail ? 'Message' : 'Notes for yourself'}<textarea id="body-${s.id}" data-step="body" data-id="${s.id}">${esc(s.body)}</textarea></label>
   <details><summary>Insert a personal detail</summary><div class="chips" style="margin-top:8px">${Object.entries(OU.FIELDS).map(([k, v]) => `<button data-act="insert" data-id="${s.id}" data-key="${k}">${v}</button>`).join('')}</div></details>
@@ -181,7 +198,8 @@ function profileView() {
   const p = profile(), pairs = (k, a, b) => (p[k] || []).map((m, i) => `<div class="pair"><input id="${k}-l-${i}" aria-label="${a}" placeholder="${a}" data-list="${k}" data-i="${i}" data-k="label" value="${esc(m.label)}"><input id="${k}-v-${i}" aria-label="${b}" placeholder="${b}" data-list="${k}" data-i="${i}" data-k="${k === 'films' ? 'url' : 'value'}" value="${esc(m.value ?? m.url)}"><button data-act="del-pair" data-list="${k}" data-i="${i}" aria-label="Remove">×</button></div>`).join('');
   return head('Your profile', 'Enter this once. It fills in your emails and makes the card coaches can read.', '<button data-act="copy-profile">Copy as text</button>') +
   `<div class="prof"><div>${PF.map(([t, fs]) => `<fieldset><legend>${t}</legend><div class="two">${fs.map(([k, l, type]) => `<label>${l}<input id="p-${k}" data-prof="${k}" type="${type || 'text'}" autocomplete="off" value="${esc(p[k])}"></label>`).join('')}</div></fieldset>`).join('')}
-  <fieldset><legend>Numbers and stats</legend><p class="soft">Put your best three first. Emails use those.</p>${pairs('metrics', 'What it measures', 'Your number')}<div class="row"><button data-act="add-pair" data-list="metrics">Add a number</button>${/kick|punt|snap/i.test(p.position || '') && !(p.metrics || []).length ? '<button class="quiet" data-act="suggest">Add the usual ones for my position</button>' : ''}</div></fieldset>
+  <fieldset><legend>Your pitch</legend><p class="soft">These two lines open every first email. Short and true beats impressive.</p><label>Best proof, in a few words. This is your subject line<input id="p-proof" data-prof="proof" autocomplete="off" placeholder="Example: ${esc(positionHints(p.position).proof)}" value="${esc(p.proof)}"></label><label>Your season in one sentence, with one or two numbers<input id="p-season_line" data-prof="season_line" autocomplete="off" placeholder="Example: ${esc(positionHints(p.position).season)}" value="${esc(p.season_line)}"></label></fieldset>
+  <fieldset><legend>Numbers and stats</legend><p class="soft">These show on your card.</p>${pairs('metrics', 'What it measures', 'Your number')}<div class="row"><button data-act="add-pair" data-list="metrics">Add a number</button>${p.position && !(p.metrics || []).length ? '<button class="quiet" data-act="suggest">Add the usual ones for my position</button>' : ''}</div></fieldset>
   <fieldset><legend>Film</legend>${pairs('films', 'Title', 'https:// link')}<div class="row"><button data-act="add-pair" data-list="films">Add a film link</button></div></fieldset>
   <fieldset><legend>About you</legend><label>Short bio<textarea id="p-bio" data-prof="bio" style="min-height:120px">${esc(p.bio)}</textarea></label></fieldset></div>
   <section class="card" id="card" aria-label="What a coach sees">${card(p)}</section></div>`;
@@ -215,8 +233,8 @@ function open(name, arg, values) {
   ui.form = { name, arg }; dialog.innerHTML = html; if (!dialog.open) dialog.showModal();
   if (values) for (const [k, v] of Object.entries(values)) { const el = dialog.querySelector(`[name="${k}"]`); if (el) el.value = v; }
 }
-const CF = [['coach_name', 'Coach name'], ['title', 'Title'], ['school', 'School'], ['email', 'Email'], ['phone', 'Phone'], ['sport', 'Sport'], ['division', 'Division'], ['conference', 'Conference'], ['state', 'State'], ['source_url', 'Web page this came from']];
-const coachForm = c => `<div class="two">${CF.map(([k, l]) => `<label>${l}<input name="${k}" value="${esc(c[k])}"${k === 'school' ? ' required' : ''}></label>`).join('')}<label>How sure is the email?<select name="email_status">${opt('', 'Added by hand', c.email_status)}${Object.entries(EMAIL).map(([k, v]) => opt(k, v, c.email_status)).join('')}</select></label></div>${c.email_note ? `<p class="soft">${basis(c)}</p>` : ''}<label>Why this school? One sentence for your emails<input name="why" value="${esc(c.why)}"></label><p class="warn" id="form-error"></p>`;
+const CF = [['coach_name', 'Coach name'], ['title', 'Title'], ['school', 'School'], ['nick', 'What you call the school, like UCF'], ['email', 'Email'], ['phone', 'Phone'], ['sport', 'Sport'], ['division', 'Division'], ['conference', 'Conference'], ['state', 'State'], ['source_url', 'Web page this came from']];
+const coachForm = c => `<div class="two">${CF.map(([k, l]) => `<label>${l}<input name="${k}" value="${esc(c[k])}"${k === 'school' ? ' required' : ''}></label>`).join('')}<label>How sure is the email?<select name="email_status">${opt('', 'Added by hand', c.email_status)}${Object.entries(EMAIL).map(([k, v]) => opt(k, v, c.email_status)).join('')}</select></label></div>${c.email_note ? `<p class="soft">${basis(c)}</p>` : ''}<label>What did you see at this school? One sentence for your emails<input name="why" value="${esc(c.why)}"></label><p class="warn" id="form-error"></p>`;
 const DIALOGS = {
   coach(id) {
     const c = id ? coachById(id) : { sport: profile().sport || 'Football' }; if (!c) return '';
@@ -306,7 +324,8 @@ const ACT = {
   insert(b) { const t = $('#body-' + b.dataset.id); t.setRangeText(`{{${b.dataset.key}}}`, t.selectionStart, t.selectionEnd, 'end'); t.focus(); t.dispatchEvent(new Event('input', { bubbles: true })); },
   'add-pair'(b) { const k = b.dataset.list; profEdit(p => p[k].push(k === 'films' ? { label: '', url: '' } : { label: '', value: '' })); render(); $(`#${k}-l-${profile()[k].length - 1}`)?.focus(); },
   'del-pair'(b) { change('Removed', () => profEdit(p => p[b.dataset.list].splice(+b.dataset.i, 1))); },
-  suggest() { const pos = profile().position, names = /snap/i.test(pos) ? ['Punt snap time', 'Field goal snap time', '40-yard dash'] : /punt/i.test(pos) && !/kick/i.test(pos) ? ['Punt average', 'Hang time', 'Punts inside the 20'] : ['Longest field goal', 'Kickoff average', 'Kickoff hang time', 'Field goal percentage']; profEdit(p => { p.metrics = names.map(label => ({ label, value: '' })); }); render(); },
+  suggest() { profEdit(p => { p.metrics = positionHints(p.position).metrics.map(label => ({ label, value: '' })); }); render(); },
+  'new-wording'() { change('Emails updated to the new wording', () => { cadences().forEach(c => { if (oldSteps(c).length) Store.put('cadence', { ...c, steps: c.steps.map(refreshStep) }); }); if (profile().demo && !profile().proof) { const s = sampleData(uid, OU.today(), OU.addDays).profile; Store.put('profile', { ...profile(), proof: s.proof, season_line: s.season_line }); } }); },
   'copy-profile'() { const p = profile(); copy([p.name, [p.position, p.grad_year && 'Class of ' + p.grad_year].filter(Boolean).join(', '), [p.high_school, p.hometown].filter(Boolean).join(', '), '', ...[['Height', p.height], ['Weight', p.weight], ['GPA', p.gpa], ...(p.metrics || []).map(m => [m.label, m.value])].filter(x => x[1]).map(x => x.join(': ')), '', p.bio, ...(p.films || []).filter(f => f.url).map(f => `${f.label || 'Film'}: ${f.url}`), [p.email, p.phone].filter(Boolean).join(' | ')].filter(x => x != null).join('\n')); }
 };
 function refreshRows() { const r = $('#rows'); if (r) r.innerHTML = rows(); }
@@ -343,9 +362,14 @@ document.addEventListener('input', e => {
   const later = (key, fn) => { fn.key = key; lazily(fn); };
   if (d.in === 'q') { ui.f.q = val; ui.page = 1; refreshRows(); }
   if (d.in === 'subject' || d.in === 'body') { const t = current(), m = message(t); ui.drafts[t.id] = { subject: m.subject, body: m.body, ...ui.drafts[t.id], [d.in]: val }; $('#ready').innerHTML = ready(t); }
-  if (d.in === 'why') { const t = current(), live = { ...t, coach: { ...t.coach, why: val } }, m = message(live); $('#body').value = m.body; $('#ready').innerHTML = ready(live, m); later('why' + d.id, () => editCoach(d.id, { why: val.trim() })); }
+  if (d.in === 'why') {
+    const t = current(), draft = ui.drafts[t.id], old = String(el.dataset.was ?? t.coach.why ?? '').trim(), now = val.trim();
+    if (draft?.body) { if (now) draft.body = old && draft.body.includes(old) ? draft.body.replace(old, () => now) : draft.body.replace(/\{\{\s*why_school\s*\}\}/, () => now); el.dataset.was = now || old; }
+    const live = { ...t, coach: { ...t.coach, why: val } }, m = message(live);
+    $('#body').value = m.body; $('#ready').innerHTML = ready(live, m); later('why' + d.id, () => editCoach(d.id, { why: now }));
+  }
   if (d.cad) later('cad', () => cadEdit(c => { c.name = val || 'Untitled cadence'; }));
-  if (d.step && d.step !== 'day' && el.tagName !== 'SELECT' && el.type !== 'checkbox') { const id = ui.cadence; later(d.step + d.id, () => { if (ui.cadence === id) cadEdit(c => { const s = c.steps.find(x => x.id === d.id); if (s) s[d.step] = val; }); }); }
+  if (d.step && d.step !== 'day' && el.tagName !== 'SELECT' && el.type !== 'checkbox') { const id = ui.cadence; later(d.step + d.id, () => { if (ui.cadence === id) cadEdit(c => { const s = c.steps.find(x => x.id === d.id); if (s) { s[d.step] = val; const v = $('#rev-' + s.id); if (v) v.innerHTML = stepReview(s); } }); }); }
   if (d.prof) { later('p' + d.prof, () => { const p = profEdit(p => { p[d.prof] = val.trim(); }); const c = $('#card'); if (c) c.innerHTML = card(p); }); }
   if (d.list && d.k) later(d.list + d.i + d.k, () => { const p = profEdit(p => { if (p[d.list][+d.i]) p[d.list][+d.i][d.k] = val.trim(); }); const c = $('#card'); if (c) c.innerHTML = card(p); });
   keep();

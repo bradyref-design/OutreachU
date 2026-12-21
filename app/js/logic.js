@@ -35,7 +35,7 @@
   /* ---- Personalization ---- */
   const FIELDS = {
     coach_last_name: "Coach's last name", coach_name: "Coach's full name", school: 'School',
-    why_school: 'Why this school', first_name: 'Your first name', full_name: 'Your full name',
+    why_school: 'Your reason for this school', proof: 'Subject line proof', season_line: 'Season in one sentence', a_position: 'Position with a/an', first_name: 'Your first name', full_name: 'Your full name',
     grad_year: 'Graduation year', position: 'Position', height: 'Height', weight: 'Weight', gpa: 'GPA',
     high_school: 'High school', hometown: 'Hometown', top_numbers: 'Your top numbers',
     film_link: 'Film link', phone: 'Phone', email: 'Your email'
@@ -45,13 +45,19 @@
     while (parts.length > 1 && /^(jr|sr|ii|iii|iv|v)\.?$/i.test(parts[parts.length - 1])) parts.pop();
     return parts[parts.length - 1] || '';
   }
+  // "University of Central Florida" reads as "Central Florida" in a sentence. Athletes can set their own name for a school.
+  const shortSchool = s => String(s || '').replace(/^(the )?university of /i, '').replace(/ State University$/i, ' State');
+  const withArticle = p => p && ((/^[A-Z]{2,3}\b/.test(p) ? /^[AEFHILMNORSX]/ : /^[aeiou]/i).test(p) ? 'an ' : 'a ') + p;
+  // Lowercases "Kicker" but leaves "QB" and other abbreviations alone.
+  const spoken = p => String(p || '').trim().split(/\s+/).map(w => /^[A-Z]{2,3}$/.test(w) ? w : w.toLowerCase()).join(' ');
   function mergeValues(profile = {}, coach = {}) {
     const p = profile, metrics = (p.metrics || []).filter(m => m.label && m.value);
     return {
-      coach_last_name: lastName(coach.coach_name), coach_name: coach.coach_name, school: coach.school, why_school: coach.why,
+      coach_last_name: lastName(coach.coach_name), coach_name: coach.coach_name, school: coach.nick || shortSchool(coach.school), why_school: sentence(coach.why),
+      proof: p.proof, season_line: sentence(p.season_line), a_position: withArticle(spoken(p.position)),
       first_name: String(p.name || '').trim().split(/\s+/)[0], full_name: p.name, grad_year: p.grad_year,
-      position: String(p.position || '').toLowerCase(), height: p.height, weight: p.weight, gpa: p.gpa,
-      high_school: p.high_school, hometown: p.hometown,
+      position: spoken(p.position), height: p.height, weight: p.weight, gpa: p.gpa,
+      high_school: String(p.high_school || '').replace(/ (senior )?high( school)?$/i, ''), hometown: p.hometown,
       top_numbers: metrics.slice(0, 3).map(m => `${m.label}: ${m.value}`).join(', '),
       film_link: ((p.films || []).find(f => f.url) || {}).url, phone: p.phone, email: p.email
     };
@@ -66,6 +72,47 @@
       return `{{${key}}}`;
     });
     return { text: out, missing };
+  }
+
+  const sentence = s => { s = String(s || '').trim(); return s && !/[.!?]$/.test(s) ? s + '.' : s; };
+
+  /* ---- Writing checks ----
+     stop: the email is held until it is fixed. fix: advice only. */
+  const BANNED = [/\bhop(e|ing) (that )?(this|my) (e-?mail|message|note|letter)\b[^.!?\n]*/i, /\bhop(e|ing) (that )?(you(['’]re| are)?|all is|your)\b[^.!?\n]*\b(well|day|week|weekend|good|great|enjoy\w*)\b/i,
+    /\bmy name is\b/i, /\bfor those of you who don['’]?t know me\b/i, /\bto whom it may concern\b/i];
+  const TIRED = [/\bi(['’]m| am) (writing|reaching out|emailing)\b/i, /\bjust (wanted to|checking in|following up|circling back|touching base)\b/i, /\b(circl|touch)ing (back|base)\b/i, /\bintroduce myself\b/i, /\btime and consideration\b/i, /\b(dream school|it would be an honor|hard ?work(er|ing)|passionate about)\b/i];
+  const GENERIC = /\b(great|amazing|awesome|incredible|excellent|top|good|best|love|respect|admire|like|rich|strong|winning)\b[^.]{0,30}\b(program|school|university|team|culture|tradition|history|academics|coaching staff|facilities|football|campus)\b/i;
+  const CONCRETE = /\d|\b(los(e|es|ing|t)|graduat\w*|senior|junior|portal|transfer\w*|roster|depth|sign(ed|ing)|commit\w*|camp|visit\w*|watch\w*|game|hired?|scheme|carried|starter|starting|major|against|need\w*)\b/i;
+  const words = s => (String(s || '').replace(/https?:\/\/\S+/g, '').match(/[\w'’%/.-]*\w[\w'’%/.-]*/g) || []).length;
+
+  // Is this a reason only this program would get? Returns what is wrong, or ''.
+  function reasonProblem(why, school, alsoAt) {
+    if (!String(why || '').trim()) return `Add your reason for ${school}.`;
+    if (alsoAt) return `You gave ${alsoAt} the same reason. Find something that is only true of ${school}.`;
+    if (words(why) < 5) return 'Your reason is too short. Say what you saw in one full sentence.';
+    if (GENERIC.test(why) && !CONCRETE.test(why)) return `Your reason could be said about any school. Name something you saw at ${school}.`;
+    return '';
+  }
+  // first: the opening email to a coach, which needs a reason, proof and an ask.
+  function review({ subject = '', body = '', first = false, why, school, alsoAt, template = false }) {
+    const out = [], stop = text => out.push({ level: 'stop', text }), fix = text => out.push({ level: 'fix', text });
+    const all = subject + '\n' + body, n = words(body);
+    for (const re of BANNED) { const m = all.match(re); if (m) { stop(`Cut "${m[0].trim()}". Coaches see that line all day.`); } }
+    for (const re of TIRED) { const m = all.match(re); if (m) fix(`"${m[0].trim()}" is filler. Say the thing itself.`); }
+    if (n > 100) fix(`This is ${n} words. Aim for under 100 so a coach can read it on a phone.`);
+    if (first) {
+      if (!template) {
+        const p = reasonProblem(why, school, alsoAt); if (p) stop(p);
+        else if (!body.includes(String(why).trim().replace(/[.!?]$/, ''))) fix('Your reason for this school is not in the message as you wrote it. Check that it still says something only this coach would get.');
+      }
+      if (!subject.trim()) stop('Add a subject. Your best proof in a few words works well.');
+      else if (words(subject) > 8) fix('Shorten the subject to a few words.');
+      if (/\b(recruit\w*|prospect|interested|introduction|student[- ]athlete)\b/i.test(subject)) fix('Make the subject something you have done, not what you want.');
+      if (!/\d/.test(body.replace(/https?:\S+/g, '').replace(/\b20\d\d\b/g, '')) && !/season_line|top_numbers/.test(body)) fix('Add one or two real numbers.');
+      if (!/https?:\/\/|film_link/.test(body)) fix('Add your film link.');
+      if (!/\?|\b(phone|call|talk|know what)\b/i.test(body)) fix('End with one easy thing for the coach to answer.');
+    }
+    return out;
   }
 
   /* ---- Coaches and CSV ---- */
@@ -195,5 +242,5 @@
 
   const isSpecialTeams = c => /special|kick|punt|snap/i.test(c.title || '');
 
-  return { today, addDays, daysBetween, sortSteps, nextStep, staggerStarts, FIELDS, lastName, mergeValues, fill, COLUMNS, EMAIL_STATUS, mergeCoach, validEmail, parseCSV, planImport, readDirectory, joinDirectory, toCSV, isSpecialTeams };
+  return { today, addDays, daysBetween, sortSteps, nextStep, staggerStarts, FIELDS, lastName, mergeValues, fill, shortSchool, review, reasonProblem, words, COLUMNS, EMAIL_STATUS, mergeCoach, validEmail, parseCSV, planImport, readDirectory, joinDirectory, toCSV, isSpecialTeams };
 });

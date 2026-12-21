@@ -109,3 +109,41 @@ test('a coach imported earlier is joined to the directory, not doubled', () => {
   const list = OU.joinDirectory([{ id: 'old', school: 'X U', coach_name: 'Al Fox', sport: 'Football', why: 'w' }], dir([line('a1', 'active', 'Al Fox', 'HC', 'fox@x.edu', 'posted')]));
   assert.deepEqual([list.length, list[0].id, list[0].title], [1, 'old', 'HC']);
 });
+
+const brady = { subject: 'Consistent from 50', first: true, school: 'USF', why: 'I saw you are losing a kicker to the portal',
+  body: 'Hi Coach Smith,\n\nI am a kicker from Newsome and I want to play for USF. This season I was 9/10 on Field Goals and 100 percent within 40. I saw you are losing a kicker to the portal and wanted to know your needs are for 2027. My film is linked below and would love to connect over the phone to talk more.\n\nbest, Brady\nhttps://example.com/film' };
+const stops = x => OU.review(x).filter(r => r.level === 'stop').length;
+test("Brady's own example passes with nothing to fix", () => assert.deepEqual(OU.review(brady), []));
+test('banned openers are held', () => {
+  for (const line of ['I hope this email finds you well.', 'Hope this email finds you well', 'Hope you are enjoying your day!', "I hope you're doing well.", 'My name is Al.', "For those of you who don't know me"])
+    assert.ok(stops({ ...brady, body: line + '\n' + brady.body }), line);
+});
+test('ordinary uses of hope are not held', () => { for (const line of ['I hope to visit in June.', 'I hope you can come see me play.', 'I hope to compete for you.']) assert.equal(stops({ ...brady, body: brady.body + line }), 0, line); });
+test('reasons must be real and particular to the school', () => {
+  const bad = ['', 'Go Bulls', 'I love your great football program and culture', 'You have an amazing school and tradition'];
+  bad.forEach(w => assert.ok(OU.reasonProblem(w, 'USF'), w));
+  assert.ok(OU.reasonProblem(brady.why, 'USF', 'UCF'));
+  ['I saw two safeties graduate in May.', 'I watched your win against Troy and love how your team blocks.', 'Your engineering major is the one I want.'].forEach(w => assert.equal(OU.reasonProblem(w, 'USF'), '', w));
+});
+test('long emails and vague subjects get advice, not a hold', () => {
+  const r = OU.review({ ...brady, subject: 'Recruiting', body: brady.body + ' word'.repeat(60) });
+  assert.equal(r.length, 2); assert.ok(r.every(x => x.level === 'fix'));
+});
+test('names read naturally for any position and school', () => {
+  const v = (position, school, high_school) => { const m = OU.mergeValues({ position, high_school }, { school }); return [m.a_position, m.school, m.high_school]; };
+  assert.deepEqual(v('Offensive Tackle', 'University of Central Florida', 'Newsome High School'), ['an offensive tackle', 'Central Florida', 'Newsome']);
+  assert.deepEqual(v('QB', 'Penn State University', 'Jesuit'), ['a QB', 'Penn State', 'Jesuit']);
+  assert.equal(v('Safety', 'Boston University', '')[1], 'Boston University');
+  assert.equal(OU.mergeValues({}, { school: 'University of Central Florida', nick: 'UCF' }).school, 'UCF');
+});
+test('every template passes its own checks', () => {
+  const vm = require('vm'), fs = require('fs'), T = vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '../app/js/templates.js'), 'utf8') + ';TEMPLATES');
+  const prof = { name: 'Al Fox', position: 'Linebacker', grad_year: '2028', high_school: 'Jesuit High School', phone: '555-0100', proof: '112 tackles', season_line: 'This season I had 112 tackles', films: [{ url: 'https://example.com/f' }] };
+  const coach = { coach_name: 'Bo Ray', school: 'X State University', why: 'I saw two linebackers graduate in May' }, v = OU.mergeValues(prof, coach);
+  for (const t of T) for (const s of t.steps.filter(x => x.type === 'email')) {
+    const a = OU.fill(s.subject, v), b = OU.fill(s.body, v);
+    assert.deepEqual([...a.missing, ...b.missing], []);
+    assert.deepEqual(OU.review({ subject: a.text, body: b.text, first: !s.reply, why: coach.why, school: 'X State' }), [], t.name);
+    if (!s.reply) assert.deepEqual(OU.review({ subject: s.subject, body: s.body, first: true, template: true }), []);
+  }
+});
