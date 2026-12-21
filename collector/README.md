@@ -13,4 +13,10 @@ the check raised a question or has not been settled.
 `shared` or `none`. A guess is made only when at least 3 listed addresses at
 that school, and 75% of them, follow the same pattern. `email_note` gives the basis.
 
+`python3 check_terms.py schools.csv` lists each site's operator and terms links.
+A missing link does not prove a site has no terms: also read the operator's.
+
+`python3 update_list.py fresh.csv contacts_folder` merges a collection into the
+running list, keeps dated copies, and records who joined, left or changed.
+
 Tests: `python3 -m pytest`
