@@ -1,11 +1,13 @@
 /* Cadence templates people can copy, and the optional sample data. */
 const TEMPLATES = [
-  { name: 'First introduction', about: 'A short first email, two follow-ups and a call over two weeks. Good for most schools.', steps: [
+  { name: 'First introduction', about: 'A short first email, two follow-ups, LinkedIn and a call over two weeks. Good for most schools.', steps: [
     { day: 1, type: 'email', subject: '{{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I want to play for {{school}}. {{season_line}} {{why_school}} I wanted to know what your needs are for {{grad_year}}.\n\nMy film is linked below and I would love to connect over the phone to talk more.\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
     { day: 4, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nDid you get a chance to watch my film? {{film_link}}\n\nWhere do you stand at {{position}} for {{grad_year}}?\n\nBest,\n{{first_name}}" },
     { day: 7, type: 'call', subject: 'Call the football office', body: "Hi, this is {{full_name}}, {{a_position}} from {{high_school}}. I emailed Coach {{coach_last_name}} this week about {{school}}'s needs for {{grad_year}}. When is a good time to catch the coach?" },
     { day: 10, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nI want to compete in front of your staff. Which of your camps should I be at?\n\nBest,\n{{first_name}}\n{{phone}}" },
-    { day: 14, type: 'social', subject: 'Follow the coach and program', body: 'Follow Coach {{coach_last_name}} and the {{school}} program account. Watch for roster news you can use in your next email.' } ] },
+    { day: 14, type: 'social', subject: 'Follow the coach and program', body: 'Follow Coach {{coach_last_name}} and the {{school}} program account. Watch for roster news you can use in your next email.' },
+    { day: 2, type: 'li_connect', subject: 'Connect on LinkedIn', body: "Find Coach {{coach_last_name}} on LinkedIn and send a connection request. You don't need to add a note. Your message comes next, once they accept." },
+    { day: 2, type: 'li_message', subject: 'LinkedIn message', body: "Hi Coach {{coach_last_name}}, thanks for connecting. I'm a {{grad_year}} {{position}} looking to play at {{school}}. Who is the best person to speak to about this position? Any help is appreciated." } ] },
   { name: 'New film update', about: 'Three light touches for coaches who already know your name.', steps: [
     { day: 1, type: 'email', subject: 'New film: {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI have new film, linked below. {{season_line}} {{why_school}}\n\nWhat would you want to see from me next?\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
     { day: 6, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nWhat did you think of the new film? {{film_link}}\n\nI can talk any evening this week.\n\nBest,\n{{first_name}}\n{{phone}}" },
@@ -13,7 +15,12 @@ const TEMPLATES = [
   { name: 'Before and after a camp', about: 'Get on their radar before you arrive and write back while they remember you.', steps: [
     { day: 1, type: 'email', subject: 'At your camp: {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I will be at your camp. {{season_line}} {{why_school}}\n\nWhat do you want to see from {{a_position}} that day? My film is linked below.\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
     { day: 8, type: 'task', subject: 'Write down what you worked on at camp', body: 'Note one thing Coach {{coach_last_name}} told you. Use it in the next email.' },
-    { day: 9, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nThank you for the work at camp. Where do I stand with you for {{grad_year}}?\n\nI would love to talk by phone this week.\n\nBest,\n{{first_name}}\n{{phone}}" } ] }
+    { day: 9, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nThank you for the work at camp. Where do I stand with you for {{grad_year}}?\n\nI would love to talk by phone this week.\n\nBest,\n{{first_name}}\n{{phone}}" } ] },
+  { name: 'LinkedIn first', about: 'Connect on LinkedIn, message when they accept, then email. Also works for coaches with no email address.', steps: [
+    { day: 1, type: 'li_connect', subject: 'Connect on LinkedIn', body: "Find Coach {{coach_last_name}} on LinkedIn and send a connection request. You don't need to add a note. Your message comes next, once they accept." },
+    { day: 1, type: 'li_message', subject: 'LinkedIn message', body: "Hi Coach {{coach_last_name}}, thanks for connecting. I'm a {{grad_year}} {{position}} looking to play at {{school}}. Who is the best person to speak to about this position? Any help is appreciated." },
+    { day: 4, type: 'email', subject: '{{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I want to play for {{school}}. {{season_line}} {{why_school}} I wanted to know what your needs are for {{grad_year}}.\n\nMy film is linked below and I would love to connect over the phone to talk more.\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
+    { day: 9, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nDid you get a chance to watch my film? {{film_link}}\n\nWhere do you stand at {{position}} for {{grad_year}}?\n\nBest,\n{{first_name}}" } ] }
 ];
 
 /* Examples shown as hints. Athletes write their own; nothing here goes into an email. */

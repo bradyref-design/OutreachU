@@ -147,3 +147,29 @@ test('every template passes its own checks', () => {
     if (!s.reply) assert.deepEqual(OU.review({ subject: s.subject, body: s.body, first: true, template: true }), []);
   }
 });
+
+const liCad = { steps: [{ id: 'e1', day: 1, type: 'email' }, { id: 'e2', day: 4, type: 'email' }, { id: 'm', day: 2, type: 'li_message' }, { id: 'c', day: 2, type: 'li_connect' }] };
+const did = (stepId, day, type, on, more) => ({ stepId, day, type, on, ...more });
+test('the LinkedIn message sits right after the request', () => assert.deepEqual(OU.sortSteps(liCad.steps).map(s => s.id), ['e1', 'c', 'm', 'e2']));
+test('waiting for a coach to accept never holds up the emails', () => {
+  const e = enr([did('e1', 1, 'email', '2026-12-30'), did('c', 2, 'li_connect', '2026-12-31')]);
+  assert.deepEqual([OU.nextStep(e, liCad).step.id, OU.nextStep(e, liCad).due], ['e2', '2027-01-02']);
+  assert.equal(OU.linkedInStep(e, liCad).waiting, true);
+  const on = OU.linkedInStep(e, liCad, { li_accepted: '2027-01-05' }); assert.deepEqual([on.step.id, on.due], ['m', '2027-01-05']);
+});
+test('the message is not offered before a request, or after the request was skipped', () => {
+  assert.equal(OU.linkedInStep(enr(), liCad), null);
+  assert.equal(OU.linkedInStep(enr([did('c', 2, 'li_connect', '2026-12-31', { skipped: true })]), liCad), null);
+});
+test('sending the message late does not move the emails', () => {
+  const e = enr([did('e1', 1, 'email', '2026-12-30'), did('c', 2, 'li_connect', '2026-12-31'), did('m', 2, 'li_message', '2027-01-20')]);
+  assert.equal(OU.nextStep(e, liCad).due, '2027-01-02');
+});
+test('a coach already connected skips the request, and one without email skips emails', () => {
+  assert.equal(OU.nextStep(enr([did('e1', 1, 'email', '2026-12-30')]), liCad, { li_accepted: '2026-01-01' }).step.id, 'e2');
+  assert.equal(OU.nextStep(enr(), liCad, { noEmail: true }).step.id, 'c');
+});
+test('a cadence is over only when nothing is left to do or wait for', () => {
+  const e = enr([did('e1', 1, 'email', '2026-12-30'), did('c', 2, 'li_connect', '2026-12-31'), did('e2', 4, 'email', '2027-01-02')]);
+  assert.equal(OU.isOver(e, liCad), false); e.done.push(did('m', 2, 'li_message', '2027-01-03', { skipped: true })); assert.equal(OU.isOver(e, liCad), true);
+});

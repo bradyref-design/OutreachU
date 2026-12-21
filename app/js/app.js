@@ -9,7 +9,8 @@ const opt = (v, label, cur) => `<option value="${esc(v)}"${String(v) === String(
 const nice = d => { const n = OU.daysBetween(OU.today(), d); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
 
 const VIEWS = { today: 'Today', coaches: 'Coaches', cadences: 'Cadences', profile: 'Profile', progress: 'Progress' };
-const TYPES = { email: 'Email', call: 'Call', social: 'Social', task: 'Task' };
+const TYPES = { email: 'Email', call: 'Call', li_connect: 'LinkedIn request', li_message: 'LinkedIn message', social: 'Social', task: 'Task' };
+const letter = t => /^li/.test(t) ? 'in' : TYPES[t][0];
 const STAGES = { replied: 'Replied', talking: 'Talking', visit: 'Camp or visit', offer: 'Offer', closed: 'Not a fit' };
 const PAGE = 50;
 const EMAIL = { posted: 'On the school website', confirmed: 'Confirmed, the coach replied', shared: 'Shared office address', guessed: 'Guess, may not reach anyone', bounced: 'Bounced, does not work' };
@@ -33,10 +34,13 @@ const saveCoach = c => { const { listed, gone, ...rec } = c; Store.put('coach', 
 const editCoach = (id, patch) => saveCoach({ ...coachById(id), ...patch });
 const enrollmentsOf = id => Store.all('enrollment').filter(e => e.coachId === id);
 const activeFor = id => enrollmentsOf(id).find(e => e.status === 'active');
+const progress = c => ({ li_accepted: c.li_accepted, noEmail: !canEmail(c) });
+// LinkedIn requests the athlete has sent that no coach has accepted yet.
+const waiting = () => Store.all('enrollment').flatMap(e => { const coach = coachById(e.coachId), w = coach && !coach.gone && OU.linkedInStep(e, Store.get('cadence', e.cadenceId), progress(coach)); return w?.waiting ? [{ enr: e, coach, ...w }] : []; });
 function tasks() {
   return Store.all('enrollment').flatMap(e => {
-    const coach = coachById(e.coachId), cadence = Store.get('cadence', e.cadenceId), n = coach && !coach.gone && OU.nextStep(e, cadence);
-    return n ? [{ id: e.id + ':' + n.step.id, enr: e, coach, cadence, ...n }] : [];
+    const coach = coachById(e.coachId), cadence = Store.get('cadence', e.cadenceId); if (!coach || coach.gone) return [];
+    return [OU.nextStep(e, cadence, progress(coach)), OU.linkedInStep(e, cadence, progress(coach))].filter(n => n && !n.waiting).map(n => ({ id: e.id + ':' + n.step.id, enr: e, coach, cadence, ...n }));
   }).sort((a, b) => a.due.localeCompare(b.due) || a.number - b.number || a.coach.school.localeCompare(b.coach.school));
 }
 function status(c, enrs = enrollmentsOf(c.id)) {
@@ -54,6 +58,7 @@ function message(t) {
 
 const isFirst = t => t.step.type === 'email' && !t.step.reply;
 function checks(t, m) {
+  if (t.step.type === 'li_message') return OU.review({ body: m.body, limit: 50 });
   if (t.step.type !== 'email') return [];
   const key = s => String(s || '').toLowerCase().replace(/\W+/g, ' ').trim(), why = key(t.coach.why);
   const twin = why && isFirst(t) && allCoaches().find(c => c.school !== t.coach.school && key(c.why) === why);
@@ -100,7 +105,7 @@ function todayView(all) {
   ui.task = cur?.id || null;
   const item = t => `<li><button data-act="task" data-id="${t.id}"${t === cur ? ' aria-current="true"' : ''}><strong>${esc(t.coach.coach_name || t.coach.school)}${t.due < now ? '<span class="tag late">Late</span>' : ''}</strong><span class="soft">${esc(t.coach.school)}</span><span class="soft">${TYPES[t.step.type]}, step ${t.number} of ${t.total}${t.due > now ? ` · ${nice(t.due)}` : ''}</span></button></li>`;
   return head(due.length ? `${plural(due.length, 'coach', 'coaches')} to contact today` : "You're done for today", due.length ? 'Read each message, make it sound like you, then send it from your own email.' : later.length ? `Next up is ${esc(later[0].coach.coach_name || later[0].coach.school)}, ${nice(later[0].due).toLowerCase()}.` : 'No follow-ups are waiting. Add more coaches to a cadence to keep going.', due.length ? '' : '<a class="btn primary" href="#coaches">Add coaches</a>') +
-    left() + `<div class="today"><div class="lists">${due.length ? `<ul class="queue"><h2>Due now</h2>${due.map(item).join('')}</ul>` : ''}${later.length ? `<ul class="queue"><h2>Coming up</h2>${later.slice(0, 30).map(item).join('')}</ul>${later.length > 30 ? `<p class="soft">and ${later.length - 30} more later</p>` : ''}` : ''}</div>${cur ? composer(cur) : ''}</div>`;
+    left() + `<div class="today"><div class="lists">${due.length ? `<ul class="queue"><h2>Due now</h2>${due.map(item).join('')}</ul>` : ''}${later.length ? `<ul class="queue"><h2>Coming up</h2>${later.slice(0, 30).map(item).join('')}</ul>${later.length > 30 ? `<p class="soft">and ${later.length - 30} more later</p>` : ''}` : ''}${pending()}</div>${cur ? composer(cur) : ''}</div>`;
 }
 // Coaches in a running cadence whom the latest directory lists as having left.
 function left() {
@@ -110,29 +115,35 @@ function composer(t) {
   const m = message(t), c = t.coach, mail = t.step.type === 'email', call = c.nick || OU.shortSchool(c.school), web = q => `https://www.google.com/search?q=${encodeURIComponent(`${c.school} ${c.sport || 'football'} ${q}`)}`, pos = profile().position?.toLowerCase() || 'player';
   return `<section class="composer" aria-label="Next message">
   <div class="row"><div><h2>${esc(c.coach_name || c.school)}</h2><p class="soft">${esc([c.title, c.school, c.division].filter(Boolean).join(' · '))}</p></div><button class="quiet push" data-act="coach" data-id="${c.id}">Coach details</button></div>
-  <div class="row"><div class="dots" aria-hidden="true">${Array.from({ length: t.total }, (_, i) => `<i class="${i < t.number - 1 ? 'done' : i === t.number - 1 ? 'now' : ''}"></i>`).join('')}</div><span class="soft">${TYPES[t.step.type]} on day ${t.step.day} of ${esc(t.cadence.name)}</span></div>
+  <div class="row"><div class="dots" aria-hidden="true">${Array.from({ length: t.total }, (_, i) => `<i class="${i < t.number - 1 ? 'done' : i === t.number - 1 ? 'now' : ''}"></i>`).join('')}</div><span class="soft">${TYPES[t.step.type]}${t.step.type === 'li_message' ? '' : ` on day ${t.step.day}`} of ${esc(t.cadence.name)}</span></div>
   ${isFirst(t) ? `<div class="reason"><label>What did you see at ${esc(call)}? One sentence that is only true there<input id="why" data-in="why" data-id="${c.id}" value="${esc(c.why)}" placeholder="Example: I saw you are losing a ${esc(pos)} to the portal."></label>
   <p class="soft">Look it up first: <a href="${esc(web('roster ' + pos))}" target="_blank" rel="noopener">who plays your position</a>, <a href="${esc(web('transfer portal ' + pos))}" target="_blank" rel="noopener">who is leaving</a>, <a href="${esc(web('camp dates'))}" target="_blank" rel="noopener">camp dates</a>. Only write what you checked.</p></div>` : ''}
   ${mail && !t.step.reply ? `<label>Subject<input id="subject" data-in="subject" value="${esc(m.subject)}"></label>` : mail ? '' : `<h3>${esc(m.subject || TYPES[t.step.type])}</h3>`}
-  <label>${mail ? 'Message' : t.step.type === 'call' ? 'What to say' : 'What to do'}<textarea id="body" data-in="body"${mail ? '' : ' style="min-height:130px"'}>${esc(m.body)}</textarea></label>
+  <label>${mail || t.step.type === 'li_message' ? 'Message' : t.step.type === 'call' ? 'What to say' : 'What to do'}<textarea id="body" data-in="body"${mail ? '' : ' style="min-height:130px"'}>${esc(m.body)}</textarea></label>
   <div id="ready">${ready(t, m)}</div></section>`;
 }
+function pending() {
+  const w = waiting(); if (!w.length) return '';
+  return `<h2>Waiting on LinkedIn</h2><p class="soft">Check your LinkedIn for new connections. The message comes up here as soon as a coach accepts.</p><ul class="log">${w.map(x => `<li><strong>${esc(x.coach.coach_name || x.coach.school)}</strong><br><span class="soft">${esc(x.coach.school)}, request sent ${nice(x.since).toLowerCase()}</span><div class="row"><button data-act="accepted" data-id="${x.coach.id}">They accepted</button><button class="quiet" data-act="no-accept" data-id="${x.enr.id}">Stop waiting</button></div></li>`).join('')}</ul>`;
+}
+const linkedInUrl = c => /^https:\/\/([a-z]+\.)?linkedin\.com\//i.test(c.linkedin || '') ? c.linkedin : `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent([c.coach_name, OU.shortSchool(c.school)].filter(Boolean).join(' '))}`;
 function reviewBox(found, n) {
   const list = (level, title) => { const x = found.filter(f => f.level === level); return x.length ? `<div class="review ${level}"><h3>${title}</h3><ul>${x.map(f => `<li>${esc(f.text)}</li>`).join('')}</ul></div>` : ''; };
   return list('stop', 'Fix before you send') + list('fix', 'Could be stronger') || (n ? `<p class="soft">${n} words. Nothing to fix.</p>` : '');
 }
 function ready(t, m = message(t)) {
-  const mail = t.step.type === 'email', c = t.coach, found = checks(t, m), stops = found.filter(x => x.level === 'stop'), off = mail && (m.missing.length || stops.length || !canEmail(c)) ? ' off" aria-disabled="true" tabindex="-1' : '';
+  const mail = t.step.type === 'email', li = /^li_/.test(t.step.type), c = t.coach, found = checks(t, m), stops = found.filter(x => x.level === 'stop'), off = (mail && (m.missing.length || stops.length || !canEmail(c))) || (li && (m.missing.length || stops.length)) ? ' off" aria-disabled="true" tabindex="-1' : '';
   const names = m.missing.filter(k => k !== 'why_school' || !isFirst(t)).map(k => OU.FIELDS[k] || k), fixProfile = m.missing.some(k => !/^(coach|school|why)/.test(k));
   const href = t.step.reply ? `https://mail.google.com/mail/u/0/#search/${encodeURIComponent('to:' + c.email)}` : `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(c.email || '')}&su=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
   return `<div class="stackv">${mail && !c.email ? `<p class="warn">There is no email address for this coach. Add one in Coach details.</p>` : ''}
   ${!mail || !c.email ? '' : c.email_status === 'guessed' ? `<div class="note guess"><span><strong>This email is a guess.</strong> ${esc(c.email)} isn't posted on the school's website, so it may not reach anyone. ${basis(c)}If it comes back as undeliverable, tell us here.</span><button data-act="bounced">It bounced</button></div>` : c.email_status === 'shared' ? `<div class="note"><span><strong>This goes to a shared office inbox.</strong> ${esc(c.email)} is read by the whole program, so keep the coach's name in the message. ${basis(c)}</span></div>` : c.email_status === 'bounced' ? '<p class="warn">This address bounced. Add a working one in Coach details.</p>' : ''}
   ${names.length ? `<p class="warn">Still blank: ${esc(names.join(', '))}. ${fixProfile ? 'Fill it in on your <a href="#profile">profile</a>, or edit' : 'Fill it in, or edit'} the message.</p>` : ''}
-  ${reviewBox(found, m.missing.length ? 0 : OU.words(m.body))}
+  ${reviewBox(found, m.missing.length || !(mail || t.step.type === 'li_message') ? 0 : OU.words(m.body))}
   ${mail && t.step.reply ? '<p class="soft">This is a follow-up. Copy it, open your last email to this coach and reply there, so the coach sees one conversation.</p>' : ''}
   <div class="row">${mail ? (t.step.reply ? `<button data-act="copy">Copy message</button><a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Find the thread in Gmail</a>` : `<a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Open in Gmail</a><button data-act="copy">Copy</button>`) : ''}
+  ${li ? `<a class="btn" href="${esc(linkedInUrl(c))}" target="_blank" rel="noopener">${c.linkedin ? 'Open their LinkedIn' : 'Find them on LinkedIn'}</a>${t.step.type === 'li_message' ? '<button data-act="copy">Copy message</button>' : ''}` : ''}
   ${t.step.type === 'call' && c.phone ? `<a class="btn" href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}
-  <button class="primary" data-act="sent"${off ? ' disabled' : ''}>${mail ? 'I sent it' : 'Done'}</button></div>
+  <button class="primary" data-act="sent"${off ? ' disabled' : ''}>${mail || li ? 'I sent it' : 'Done'}</button></div>
   <div class="row"><button class="quiet" data-act="replied">Coach replied</button><button class="quiet" data-act="later">Do it tomorrow</button><button class="quiet" data-act="skip">Skip this step</button></div></div>`;
 }
 
@@ -168,7 +179,7 @@ function rows() {
 
 function cadencesView() {
   const list = cadences(), cur = Store.get('cadence', ui.cadence) || list[0]; ui.cadence = cur?.id || null;
-  const temps = `<h2>Templates</h2><div class="pick">${TEMPLATES.map((t, i) => `<button data-act="use-template" data-i="${i}"><span>${t.name}<br><small>${t.steps.length} steps, ${t.steps.at(-1).day} days</small></span><span class="soft">Use</span></button>`).join('')}</div>`;
+  const temps = `<h2>Templates</h2><div class="pick">${TEMPLATES.map((t, i) => `<button data-act="use-template" data-i="${i}"><span>${t.name}<br><small>${t.steps.length} steps, ${Math.max(...t.steps.map(s => s.day))} days</small></span><span class="soft">Use</span></button>`).join('')}</div>`;
   if (!cur) return head('Cadences', 'A cadence is the set of emails, calls and follow-ups each coach gets, and the days they happen.', '<button data-act="new-cadence">Start from blank</button>') + `<div class="two">${TEMPLATES.map((t, i) => `<div class="empty" style="padding:24px"><h2>${t.name}</h2><p>${t.about}</p><div class="dots">${t.steps.map(() => '<i class="done"></i>').join('')}</div><button class="primary" data-act="use-template" data-i="${i}">Use this template</button></div>`).join('')}</div>`;
   const active = Store.all('enrollment').filter(e => e.cadenceId === cur.id && e.status === 'active').length;
   return head('Cadences', 'Plan every touch once. OutreachU reminds you when each one is due.', '<button class="primary" data-act="new-cadence">New cadence</button>') +
@@ -176,19 +187,19 @@ function cadencesView() {
   <section><div class="row"><input class="title" style="flex:1 1 240px" id="cad-name" data-cad="name" aria-label="Cadence name" value="${esc(cur.name)}"><button class="quiet" data-act="copy-cadence">Duplicate</button><button class="quiet danger" data-act="delete-cadence">Delete</button></div>
   <p class="soft">${active ? `${plural(active, 'coach', 'coaches')} in this cadence now. Changes apply to their next steps.` : 'No coaches in this cadence yet.'}</p>
   <div id="lane">${lane(cur)}</div>${OU.sortSteps(cur.steps).map((s, i) => stepCard(s, i)).join('')}
-  <div class="row"><button data-act="add-step" data-type="email">Add an email</button><button data-act="add-step" data-type="call">Add a call</button><button data-act="add-step" data-type="social">Add a social step</button><button data-act="add-step" data-type="task">Add a task</button></div></section></div>`;
+  <div class="row"><button data-act="add-step" data-type="email">Add an email</button><button data-act="add-linkedin">Add LinkedIn</button><button data-act="add-step" data-type="call">Add a call</button><button data-act="add-step" data-type="social">Add a social step</button><button data-act="add-step" data-type="task">Add a task</button></div></section></div>`;
 }
 function lane(c) {
-  const steps = OU.sortSteps(c.steps), end = Math.max(7, ...steps.map(s => s.day)), x = d => (d - 1) / Math.max(1, end - 1) * 100, tick = end > 60 ? 7 : 1; let prev = -99;
-  return `<div class="lane"><div class="in"><div class="rail"></div>${Array.from({ length: Math.ceil(end / tick) }, (_, i) => i * tick + 1).map(d => `<i class="${(d - 1) % 7 ? '' : 'w'}" style="left:${x(d)}%"></i>`).join('')}${steps.map((s, i) => { const lab = x(s.day) - prev > 9; if (lab) prev = x(s.day); return `${lab ? `<span style="left:${x(s.day)}%">Day ${s.day}</span>` : ''}<button data-act="step" data-id="${s.id}" class="${ui.step === s.id ? 'sel' : ''}" style="left:${x(s.day)}%" aria-label="Step ${i + 1}, ${TYPES[s.type]}, day ${s.day}">${TYPES[s.type][0]}</button>`; }).join('')}</div></div>`;
+  const order = OU.sortSteps(c.steps), steps = order.filter(s => s.type !== 'li_message'), end = Math.max(7, ...steps.map(s => s.day)), x = d => (d - 1) / Math.max(1, end - 1) * 100, tick = end > 60 ? 7 : 1; let prev = -99;
+  return `<div class="lane"><div class="in"><div class="rail"></div>${Array.from({ length: Math.ceil(end / tick) }, (_, i) => i * tick + 1).map(d => `<i class="${(d - 1) % 7 ? '' : 'w'}" style="left:${x(d)}%"></i>`).join('')}${steps.map((s, i) => { const lab = x(s.day) - prev > 9; if (lab) prev = x(s.day); return `${lab ? `<span style="left:${x(s.day)}%">Day ${s.day}</span>` : ''}<button data-act="step" data-id="${s.id}" class="${ui.step === s.id ? 'sel' : ''}" style="left:${x(s.day)}%" aria-label="Step ${order.indexOf(s) + 1}, ${TYPES[s.type]}, day ${s.day}">${letter(s.type)}</button>`; }).join('')}</div></div>`;
 }
-const stepReview = s => reviewBox(OU.review({ subject: s.subject, body: s.body, first: !s.reply, template: true }), 0);
+const stepReview = s => s.type === 'li_message' ? reviewBox(OU.review({ body: s.body, limit: 50 }), 0) : reviewBox(OU.review({ subject: s.subject, body: s.body, first: !s.reply, template: true }), 0);
 function stepCard(s, i) {
   const mail = s.type === 'email';
-  return `<article class="step${ui.step === s.id ? ' sel' : ''}" id="step-${s.id}"><label>Day<input id="day-${s.id}" type="number" min="1" max="365" data-step="day" data-id="${s.id}" value="${s.day}"></label><div class="stackv"><div class="top"><label>Step ${i + 1}<select id="type-${s.id}" data-step="type" data-id="${s.id}">${Object.entries(TYPES).map(([k, v]) => opt(k, v, s.type)).join('')}</select></label>${mail && s.reply ? '<span class="soft" style="align-self:center">Sent as a reply to your last email</span>' : `<label>${mail ? 'Subject' : 'Title'}<input id="subj-${s.id}" data-step="subject" data-id="${s.id}" value="${esc(s.subject)}"></label>`}<button class="quiet danger" data-act="delete-step" data-id="${s.id}">Remove</button></div>
-  ${mail ? `<div id="rev-${s.id}">${stepReview(s)}</div>` : ''}
+  return `<article class="step${ui.step === s.id ? ' sel' : ''}" id="step-${s.id}">${s.type === 'li_message' ? '<p class="soft">Comes up when the coach accepts</p>' : `<label>Day<input id="day-${s.id}" type="number" min="1" max="365" data-step="day" data-id="${s.id}" value="${s.day}"></label>`}<div class="stackv"><div class="top"><label>Step ${i + 1}<select id="type-${s.id}" data-step="type" data-id="${s.id}">${Object.entries(TYPES).map(([k, v]) => opt(k, v, s.type)).join('')}</select></label>${mail && s.reply ? '<span class="soft" style="align-self:center">Sent as a reply to your last email</span>' : `<label>${mail ? 'Subject' : 'Title'}<input id="subj-${s.id}" data-step="subject" data-id="${s.id}" value="${esc(s.subject)}"></label>`}<button class="quiet danger" data-act="delete-step" data-id="${s.id}">Remove</button></div>
+  ${mail || s.type === 'li_message' ? `<div id="rev-${s.id}">${stepReview(s)}</div>` : ''}
   ${mail && i ? `<label class="check"><input type="checkbox" data-step="reply" data-id="${s.id}"${s.reply ? ' checked' : ''}> Send as a reply in the same conversation</label>` : ''}
-  <label>${mail ? 'Message' : 'Notes for yourself'}<textarea id="body-${s.id}" data-step="body" data-id="${s.id}">${esc(s.body)}</textarea></label>
+  <label>${mail || s.type === 'li_message' ? 'Message' : 'Notes for yourself'}<textarea id="body-${s.id}" data-step="body" data-id="${s.id}">${esc(s.body)}</textarea></label>
   <details><summary>Insert a personal detail</summary><div class="chips" style="margin-top:8px">${Object.entries(OU.FIELDS).map(([k, v]) => `<button data-act="insert" data-id="${s.id}" data-key="${k}">${v}</button>`).join('')}</div></details>
   <div><button class="quiet" data-act="preview" data-id="${s.id}">Preview with a coach</button></div></div></article>`;
 }
@@ -211,7 +222,7 @@ function card(p) {
 
 function events() {
   const out = [];
-  Store.all('enrollment').forEach(e => { const c = coachById(e.coachId); if (c) e.done.forEach(d => { if (!d.skipped) out.push({ on: d.on, at: d.at || 0, c, text: { email: 'Email sent', call: 'Call made', social: 'Social step done', task: 'Task done' }[d.type], d }); }); });
+  Store.all('enrollment').forEach(e => { const c = coachById(e.coachId); if (c) e.done.forEach(d => { if (!d.skipped) out.push({ on: d.on, at: d.at || 0, c, text: { email: 'Email sent', call: 'Call made', li_connect: 'LinkedIn request sent', li_message: 'LinkedIn message sent', social: 'Social step done', task: 'Task done' }[d.type], d }); }); });
   allCoaches().forEach(c => (c.log || []).forEach(l => out.push({ on: l.on, at: l.at || 0, c, text: l.text })));
   return out.sort((a, b) => b.on.localeCompare(a.on) || b.at - a.at);
 }
@@ -233,7 +244,7 @@ function open(name, arg, values) {
   ui.form = { name, arg }; dialog.innerHTML = html; if (!dialog.open) dialog.showModal();
   if (values) for (const [k, v] of Object.entries(values)) { const el = dialog.querySelector(`[name="${k}"]`); if (el) el.value = v; }
 }
-const CF = [['coach_name', 'Coach name'], ['title', 'Title'], ['school', 'School'], ['nick', 'What you call the school, like UCF'], ['email', 'Email'], ['phone', 'Phone'], ['sport', 'Sport'], ['division', 'Division'], ['conference', 'Conference'], ['state', 'State'], ['source_url', 'Web page this came from']];
+const CF = [['coach_name', 'Coach name'], ['title', 'Title'], ['school', 'School'], ['nick', 'What you call the school, like UCF'], ['email', 'Email'], ['phone', 'Phone'], ['linkedin', 'LinkedIn page'], ['sport', 'Sport'], ['division', 'Division'], ['conference', 'Conference'], ['state', 'State'], ['source_url', 'Web page this came from']];
 const coachForm = c => `<div class="two">${CF.map(([k, l]) => `<label>${l}<input name="${k}" value="${esc(c[k])}"${k === 'school' ? ' required' : ''}></label>`).join('')}<label>How sure is the email?<select name="email_status">${opt('', 'Added by hand', c.email_status)}${Object.entries(EMAIL).map(([k, v]) => opt(k, v, c.email_status)).join('')}</select></label></div>${c.email_note ? `<p class="soft">${basis(c)}</p>` : ''}<label>What did you see at this school? One sentence for your emails<input name="why" value="${esc(c.why)}"></label><p class="warn" id="form-error"></p>`;
 const DIALOGS = {
   coach(id) {
@@ -247,13 +258,14 @@ const DIALOGS = {
     <div class="row"><button class="primary">Save</button></div><h3>History</h3><ul class="log">${log.map(e => `<li><strong>${esc(e.text)}</strong> <small>${nice(e.on)}</small>${e.d?.body ? `<details><summary>${esc(e.d.subject || 'Read it')}</summary><p class="pre soft">${esc(e.d.body)}</p></details>` : ''}</li>`).join('') || '<li class="soft">Nothing yet.</li>'}</ul></form>`;
   },
   import: () => `<div class="body">${top('Import a coach list', 'Use a CSV file with a column for school, and one for coach_name or email.')}<label>Choose a CSV file<input type="file" id="file" accept=".csv,.tsv,.txt,text/csv"></label><label>Or paste the rows here<textarea id="paste" name="paste" rows="5"></textarea></label><div><button data-act="check-paste">Check pasted rows</button></div><div id="plan"></div></div>`,
-  enroll() {
+  enroll(chosen) {
     const list = cadences(); if (!list.length) return `<div class="body">${top('Choose a cadence first', 'Pick a template or build your own, then come back and add these coaches.')}<div><a class="btn primary" href="#cadences" data-act="close">Go to cadences</a></div></div>`;
-    const ok = eligible(), skip = ui.picked.length - ok.length, guesses = ok.filter(c => c.email_status === 'guessed').length;
+    const cad = Store.get('cadence', chosen) || Store.get('cadence', ui.cadence) || list[0], ok = eligible(cad.id), li = OU.usesLinkedIn(cad), noMail = ok.filter(c => !canEmail(c)).length, skip = ui.picked.length - ok.length, guesses = ok.filter(c => c.email_status === 'guessed').length;
     return `<form data-form="enroll">${top(`Add ${plural(ok.length, 'coach', 'coaches')} to a cadence`)}
-    ${skip ? `<p class="note">${plural(skip, 'coach', 'coaches')} will be left out because they have no working email, are already in a cadence, have replied, have left the school, or share an address with someone already being contacted.</p>` : ''}
+    ${skip ? `<p class="note">${plural(skip, 'coach', 'coaches')} will be left out because they ${li ? '' : 'have no working email, '}are already in a cadence, have replied, have left the school, or share an address with someone already being contacted.</p>` : ''}
     ${guesses ? `<div class="note guess"><span><strong>${guesses === 1 ? '1 of these emails is a guess' : `${guesses} of these emails are guesses`}</strong> and may not reach anyone. Too many bounced emails can also push your other messages into spam.</span><label class="check"><input type="checkbox" name="guesses" checked> Include the guesses</label></div>` : ''}
-    <label>Cadence<select name="cadence">${list.map(c => opt(c.id, `${c.name} (${plural(c.steps.length, 'step')})`, ui.cadence)).join('')}</select></label>
+    ${noMail ? `<p class="soft">${plural(noMail, 'coach has', 'coaches have')} no working email, so they get the LinkedIn, call and social steps only.</p>` : ''}
+    <label>Cadence<select name="cadence" id="enroll-cadence">${list.map(c => opt(c.id, `${c.name} (${plural(c.steps.length, 'step')})`, cad.id)).join('')}</select></label>
     <div class="two"><label>First day<input type="date" name="start" min="${OU.today()}" value="${OU.today()}" required></label><label>New coaches each day, at most<input type="number" name="per" min="1" max="50" value="5" required></label></div>
     <p class="soft">Coaches can tell a mass email. A small number each day leaves you time to make each one personal.</p><div><button class="primary"${ok.length ? '' : ' disabled'}>Add to cadence</button></div></form>`;
   },
@@ -263,10 +275,11 @@ const DIALOGS = {
     return `<div class="body">${top('Preview', c ? `As it would read for ${esc(c.coach_name || c.school)}` : 'Add a coach to see their details filled in')}${s.subject ? `<h3>${show(s.subject)}</h3>` : ''}<p class="pre">${show(s.body)}</p></div>`;
   }
 };
-function eligible() {
+function eligible(cadenceId) {
+  const li = OU.usesLinkedIn(Store.get('cadence', cadenceId));
   const live = new Set(Store.all('enrollment').filter(e => e.status === 'active').map(e => e.coachId)), used = new Set();
   live.forEach(id => { const e = coachById(id)?.email; if (e) used.add(e.toLowerCase()); });
-  return ui.picked.map(id => coachById(id)).filter(c => { const e = c?.email?.toLowerCase(); if (!canEmail(c) || c.gone || live.has(c.id) || c.stage || used.has(e)) return false; used.add(e); return true; });
+  return ui.picked.map(id => coachById(id)).filter(c => { const e = c?.email?.toLowerCase(); if (!c || c.gone || live.has(c.id) || c.stage || !(canEmail(c) || (li && c.coach_name))) return false; if (canEmail(c)) { if (used.has(e)) return false; used.add(e); } return true; });
 }
 function showPlan(text) {
   plan = OU.planImport(text, allCoaches(), uid);
@@ -279,7 +292,7 @@ function finish(skipped) {
   const t = current(); if (!t) return; const m = message(t), e = t.enr;
   change(skipped ? 'Step skipped' : 'Logged. The next step is scheduled.', () => {
     const next = { ...e, snooze: null, done: [...e.done, { stepId: t.step.id, day: t.step.day, type: t.step.type, on: OU.today(), at: Date.now(), ...(skipped ? { skipped: true } : { subject: t.step.reply ? 'Reply in the same conversation' : m.subject, body: m.body }) }] };
-    if (!OU.nextStep(next, t.cadence)) next.status = 'finished';
+    if (OU.isOver(next, t.cadence, progress(t.coach))) next.status = 'finished';
     Store.put('enrollment', next); ui.task = null; });
   delete ui.drafts[t.id]; keep(); main.focus({ preventScroll: true });
 }
@@ -299,9 +312,16 @@ const ACT = {
   task(b) { ui.task = b.dataset.id; render(); if (innerWidth <= 820) $('.composer')?.scrollIntoView(); },
   copy() { const t = current(); if (t) copy(message(t).body); },
   sent: () => finish(false), skip: () => finish(true),
-  later() { const t = current(); if (t) change('Moved to tomorrow', () => { edit('enrollment', t.enr.id, { snooze: OU.addDays(OU.today(), 1) }); ui.task = null; }); },
+  later() { const t = current(); if (t) change('Moved to tomorrow', () => { edit('enrollment', t.enr.id, { snooze: OU.addDays(OU.today(), 1), snoozeStep: t.step.id }); ui.task = null; }); },
   replied() { const t = current(); if (t) change('Great. Their cadence has stopped so you can answer in person.', () => { edit('enrollment', t.enr.id, { status: 'replied' }); editCoach(t.coach.id, { stage: 'replied', replied: true, log: logged(t.coach, 'Coach replied'), ...(t.step.type === 'email' && t.coach.email_status === 'guessed' ? { email_status: 'confirmed' } : {}) }); ui.task = null; }); },
-  bounced() { const t = current(); if (t) change('Marked as bounced. This coach is out of the cadence until you add a working email.', () => { edit('enrollment', t.enr.id, { status: 'stopped' }); editCoach(t.coach.id, { email_status: 'bounced', log: logged(t.coach, `Email bounced: ${t.coach.email}`) }); ui.task = null; }); },
+  bounced() {
+    const t = current(); if (!t) return; const on = OU.usesLinkedIn(t.cadence);
+    change(on ? 'Marked as bounced. The LinkedIn and call steps carry on without the emails.' : 'Marked as bounced. This coach is out of the cadence until you add a working email.', () => {
+      editCoach(t.coach.id, { email_status: 'bounced', log: logged(t.coach, `Email bounced: ${t.coach.email}`) });
+      if (!on || OU.isOver(t.enr, t.cadence, { ...progress(t.coach), noEmail: true })) edit('enrollment', t.enr.id, { status: 'stopped' }); ui.task = null; });
+  },
+  accepted(b) { const c = coachById(b.dataset.id); change('Connected. Your message is ready to send.', () => { editCoach(c.id, { li_accepted: OU.today(), log: logged(c, 'Accepted on LinkedIn') }); const e = activeFor(c.id), w = e && OU.linkedInStep(e, Store.get('cadence', e.cadenceId), { li_accepted: OU.today() }); if (w) ui.task = e.id + ':' + w.step.id; }); },
+  'no-accept'(b) { change('Stopped waiting. The other steps carry on.', () => { const e = Store.get('enrollment', b.dataset.id), cad = Store.get('cadence', e.cadenceId), c = coachById(e.coachId), w = OU.linkedInStep(e, cad, progress(c)); const next = { ...e, done: [...e.done, { stepId: w.step.id, day: w.step.day, type: 'li_message', on: OU.today(), at: Date.now(), skipped: true }] }; if (OU.isOver(next, cad, progress(c))) next.status = 'finished'; Store.put('enrollment', next); }); },
   coach: b => open('coach', b.dataset.id), 'new-coach': () => open('coach'), import: () => open('import'), enroll: () => open('enroll'), preview: b => open('preview', b.dataset.id),
   unenroll(b) { dialog.close(); change('Taken out of the cadence', () => edit('enrollment', b.dataset.id, { status: 'stopped' })); },
   unpick() { ui.picked = []; refreshRows(); }, more() { ui.page++; refreshRows(); },
@@ -320,6 +340,11 @@ const ACT = {
   'delete-cadence'() { const id = ui.cadence, n = Store.all('enrollment').filter(e => e.cadenceId === id && e.status === 'active'); change(n.length ? `Cadence deleted. ${plural(n.length, 'coach', 'coaches')} taken out of it.` : 'Cadence deleted', () => { n.forEach(e => edit('enrollment', e.id, { status: 'stopped' })); Store.remove('cadence', id); ui.cadence = null; }); },
   step(b) { ui.step = b.dataset.id; render(); $('#step-' + ui.step)?.scrollIntoView({ block: 'center' }); },
   'add-step'(b) { const s = { id: uid(), day: 1, type: b.dataset.type, subject: '', body: '' }; change('Step added', () => cadEdit(c => { if (c.steps.length) s.day = Math.max(...c.steps.map(x => x.day)) + 3; if (s.type === 'email' && c.steps.some(x => x.type === 'email')) s.reply = true; c.steps.push(s); })); ACT.step({ dataset: { id: s.id } }); },
+  'add-linkedin'() {
+    const c = Store.get('cadence', ui.cadence), has = t => c.steps.some(s => s.type === t), add = TEMPLATES[0].steps.filter(s => /^li_/.test(s.type) && !has(s.type)).map(s => ({ ...s, id: uid() }));
+    if (!add.length) return toast('This cadence already has a LinkedIn request and message.');
+    change('LinkedIn steps added', () => cadEdit(x => x.steps.push(...add))); ACT.step({ dataset: { id: add[0].id } });
+  },
   'delete-step'(b) { change('Step removed', () => cadEdit(c => { c.steps = c.steps.filter(s => s.id !== b.dataset.id); })); },
   insert(b) { const t = $('#body-' + b.dataset.id); t.setRangeText(`{{${b.dataset.key}}}`, t.selectionStart, t.selectionEnd, 'end'); t.focus(); t.dispatchEvent(new Event('input', { bubbles: true })); },
   'add-pair'(b) { const k = b.dataset.list; profEdit(p => p[k].push(k === 'films' ? { label: '', url: '' } : { label: '', value: '' })); render(); $(`#${k}-l-${profile()[k].length - 1}`)?.focus(); },
@@ -349,7 +374,7 @@ document.addEventListener('submit', e => {
       saveCoach(next); });
   }
   if (f.dataset.form === 'enroll') {
-    const list = eligible().filter(c => v.guesses || !f.elements.guesses || c.email_status !== 'guessed'), starts = OU.staggerStarts(list.length, v.start, +v.per); dialog.close();
+    const list = eligible(v.cadence).filter(c => v.guesses || !f.elements.guesses || c.email_status !== 'guessed'), starts = OU.staggerStarts(list.length, v.start, +v.per); dialog.close();
     change(`${plural(list.length, 'coach', 'coaches')} added to the cadence`, () => { list.forEach(saveCoach); list.forEach((c, i) => Store.put('enrollment', { id: uid(), coachId: c.id, cadenceId: v.cadence, start: starts[i], status: 'active', done: [] })); ui.picked = []; });
     location.hash = 'today';
   }
@@ -376,6 +401,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const el = e.target, d = el.dataset; settle();
+  if (el.id === 'enroll-cadence') { const { cadence, ...rest } = Object.fromEntries(new FormData(el.form)); open('enroll', cadence, { start: rest.start, per: rest.per }); $('#enroll-cadence').focus(); }
   if (d.filter) { ui.f[d.filter] = el.value; ui.page = 1; refreshRows(); }
   if (d.pick) { ui.picked = el.checked ? [...ui.picked, d.pick] : ui.picked.filter(x => x !== d.pick); refreshRows(); $(`[data-pick="${d.pick}"]`)?.focus(); }
   if (d.actChange === 'all') { const ids = filtered().map(x => x.c.id), s = new Set(ui.picked); ids.forEach(i => el.checked ? s.add(i) : s.delete(i)); ui.picked = [...s]; refreshRows(); $('#all')?.focus(); }

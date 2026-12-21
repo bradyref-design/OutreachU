@@ -12,21 +12,41 @@
   const daysBetween = (a, b) => Math.round((toUTC(b) - toUTC(a)) / 864e5);
 
   /* ---- Cadence timing ---- */
-  const sortSteps = steps => steps.map((s, i) => [s, i]).sort((a, b) => a[0].day - b[0].day || a[1] - b[1]).map(x => x[0]);
+  // A LinkedIn message has no day of its own: it follows the connection request and waits for the coach to accept.
+  const waits = s => s.type === 'li_message';
+  function sortSteps(steps) {
+    const timed = steps.filter(s => !waits(s)).map((s, i) => [s, i]).sort((a, b) => a[0].day - b[0].day || a[1] - b[1]).map(x => x[0]);
+    const at = timed.findIndex(s => s.type === 'li_connect');
+    timed.splice(at < 0 ? timed.length : at + 1, 0, ...steps.filter(waits));
+    return timed;
+  }
 
   // The step a coach is waiting on and the date it is due, or null when nothing is left.
   // Later steps keep their spacing from the day the previous one was actually done,
   // so running late never bunches follow-ups together.
-  function nextStep(enr, cadence) {
-    if (!enr || !cadence || enr.status !== 'active') return null;
-    const steps = sortSteps(cadence.steps || []), done = enr.done || [];
-    const last = done[done.length - 1], seen = new Set(done.map(d => d.stepId));
-    const step = steps.find(s => !seen.has(s.id) && (!last || s.day >= last.day));
-    if (!step) return null;
-    let due = last ? addDays(last.on, step.day - last.day) : addDays(enr.start, step.day - 1);
-    if (enr.snooze && enr.snooze > due) due = enr.snooze;
+  // coach.li_accepted is the day the coach accepted on LinkedIn. noEmail leaves the email steps out.
+  const place = (steps, step, due, enr) => {
+    if (enr.snooze && enr.snooze > due && (!enr.snoozeStep || enr.snoozeStep === step.id)) due = enr.snooze;
     return { step, due, number: steps.indexOf(step) + 1, total: steps.length };
+  };
+  function nextStep(enr, cadence, { li_accepted, noEmail } = {}) {
+    if (!enr || !cadence || enr.status !== 'active') return null;
+    const steps = sortSteps(cadence.steps || []), all = enr.done || [], done = all.filter(d => d.type !== 'li_message');
+    const last = done[done.length - 1], seen = new Set(all.map(d => d.stepId));
+    const step = steps.find(s => !waits(s) && !seen.has(s.id) && (!last || s.day >= last.day) && !(noEmail && s.type === 'email') && !(li_accepted && s.type === 'li_connect'));
+    return step ? place(steps, step, last ? addDays(last.on, step.day - last.day) : addDays(enr.start, step.day - 1), enr) : null;
   }
+  // The LinkedIn message: { waiting: true } until the coach accepts, then due that day. It never blocks the other steps.
+  function linkedInStep(enr, cadence, { li_accepted } = {}) {
+    if (!enr || !cadence || enr.status !== 'active') return null;
+    const steps = sortSteps(cadence.steps || []), all = enr.done || [], step = steps.find(s => waits(s) && !all.some(d => d.stepId === s.id));
+    if (!step) return null;
+    if (li_accepted) return place(steps, step, li_accepted > enr.start ? li_accepted : enr.start, enr);
+    const asked = all.find(d => d.type === 'li_connect');
+    return asked && !asked.skipped ? { step, waiting: true, since: asked.on } : null;
+  }
+  const isOver = (enr, cadence, coach) => !nextStep(enr, cadence, coach) && !linkedInStep(enr, cadence, coach);
+  const usesLinkedIn = cadence => (cadence?.steps || []).some(s => /^li_/.test(s.type));
 
   // Start dates that let in at most perDay new coaches a day.
   const staggerStarts = (count, start, perDay) =>
@@ -94,12 +114,12 @@
     return '';
   }
   // first: the opening email to a coach, which needs a reason, proof and an ask.
-  function review({ subject = '', body = '', first = false, why, school, alsoAt, template = false }) {
+  function review({ subject = '', body = '', first = false, why, school, alsoAt, template = false, limit = 100 }) {
     const out = [], stop = text => out.push({ level: 'stop', text }), fix = text => out.push({ level: 'fix', text });
     const all = subject + '\n' + body, n = words(body);
     for (const re of BANNED) { const m = all.match(re); if (m) { stop(`Cut "${m[0].trim()}". Coaches see that line all day.`); } }
     for (const re of TIRED) { const m = all.match(re); if (m) fix(`"${m[0].trim()}" is filler. Say the thing itself.`); }
-    if (n > 100) fix(`This is ${n} words. Aim for under 100 so a coach can read it on a phone.`);
+    if (n > limit) fix(`This is ${n} words. Aim for under ${limit} so a coach can read it on a phone.`);
     if (first) {
       if (!template) {
         const p = reasonProblem(why, school, alsoAt); if (p) stop(p);
@@ -242,5 +262,5 @@
 
   const isSpecialTeams = c => /special|kick|punt|snap/i.test(c.title || '');
 
-  return { today, addDays, daysBetween, sortSteps, nextStep, staggerStarts, FIELDS, lastName, mergeValues, fill, shortSchool, review, reasonProblem, words, COLUMNS, EMAIL_STATUS, mergeCoach, validEmail, parseCSV, planImport, readDirectory, joinDirectory, toCSV, isSpecialTeams };
+  return { today, addDays, daysBetween, sortSteps, nextStep, linkedInStep, isOver, usesLinkedIn, staggerStarts, FIELDS, lastName, mergeValues, fill, shortSchool, review, reasonProblem, words, COLUMNS, EMAIL_STATUS, mergeCoach, validEmail, parseCSV, planImport, readDirectory, joinDirectory, toCSV, isSpecialTeams };
 });

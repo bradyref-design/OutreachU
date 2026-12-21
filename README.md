@@ -40,6 +40,14 @@ Importing the same list again updates coaches and never overwrites notes, stage 
 
 When the app is published as a Claude artifact, each signed-in person gets their own private workspace.
 
+## Writing rules
+
+`review()` in `logic.js` checks every message. Filler openers such as "hope this email finds you well", a missing or generic reason for the school, and a reason already used for another school hold the message. Length, vague subjects and missing numbers only get advice. The reason always comes from the athlete; the app never writes one.
+
+## LinkedIn
+
+The athlete sends LinkedIn requests and messages by hand. The app supplies the text and the reminder. The message comes up only after the athlete says the coach accepted, and waiting never holds up the other steps. Do not automate LinkedIn: its terms don't allow it.
+
 ## Not built yet
 
 Sending from inside the app and tracking opens (messages are sent from the athlete's own Gmail today), separate sign-in for families, read-only parent access, and payments.
