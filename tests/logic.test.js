@@ -110,10 +110,10 @@ test('a coach imported earlier is joined to the directory, not doubled', () => {
   assert.deepEqual([list.length, list[0].id, list[0].title], [1, 'old', 'HC']);
 });
 
-const brady = { subject: 'Consistent from 50', first: true, school: 'USF', why: 'I saw you are losing a kicker to the portal',
+const brady = { subject: '2027 K, consistent from 50', first: true, school: 'USF', why: 'I saw you are losing a kicker to the portal',
   body: 'Hi Coach Smith,\n\nI am a kicker from Newsome and I want to play for USF. This season I was 9/10 on Field Goals and 100 percent within 40. I saw you are losing a kicker to the portal and wanted to know your needs are for 2027. My film is linked below and would love to connect over the phone to talk more.\n\nbest, Brady\nhttps://example.com/film' };
 const stops = x => OU.review(x).filter(r => r.level === 'stop').length;
-test("Brady's own example passes with nothing to fix", () => assert.deepEqual(OU.review(brady), []));
+test("Brady's own example, with the class year added, passes with nothing to fix", () => assert.deepEqual(OU.review(brady), []));
 test('banned openers are held', () => {
   for (const line of ['I hope this email finds you well.', 'Hope this email finds you well', 'Hope you are enjoying your day!', "I hope you're doing well.", 'My name is Al.', "For those of you who don't know me"])
     assert.ok(stops({ ...brady, body: line + '\n' + brady.body }), line);
@@ -126,7 +126,7 @@ test('reasons must be real and particular to the school', () => {
   ['I saw two safeties graduate in May.', 'I watched your win against Troy and love how your team blocks.', 'Your engineering major is the one I want.'].forEach(w => assert.equal(OU.reasonProblem(w, 'USF'), '', w));
 });
 test('long emails and vague subjects get advice, not a hold', () => {
-  const r = OU.review({ ...brady, subject: 'Recruiting', body: brady.body + ' word'.repeat(60) });
+  const r = OU.review({ ...brady, subject: '2027 recruiting', body: brady.body + ' word'.repeat(60) });
   assert.equal(r.length, 2); assert.ok(r.every(x => x.level === 'fix'));
 });
 test('names read naturally for any position and school', () => {
@@ -173,3 +173,13 @@ test('a cadence is over only when nothing is left to do or wait for', () => {
   const e = enr([did('e1', 1, 'email', '2026-12-30'), did('c', 2, 'li_connect', '2026-12-31'), did('e2', 4, 'email', '2027-01-02')]);
   assert.equal(OU.isOver(e, liCad), false); e.done.push(did('m', 2, 'li_message', '2027-01-03', { skipped: true })); assert.equal(OU.isOver(e, liCad), true);
 });
+
+test('positions are abbreviated the way coaches write them', () => {
+  assert.deepEqual(['Kicker', 'Long Snapper', 'Kicker / Punter', 'Offensive Tackle', 'QB', 'Rover'].map(OU.shortPosition), ['K', 'LS', 'K/P', 'OT', 'QB', 'Rover']);
+});
+test('the message carries the full signature until it is set up in Gmail', () => {
+  const p = { name: 'Al Fox', grad_year: '2027', position: 'Kicker', phone: '555-0100', films: [{ url: 'https://x.co/f' }] };
+  assert.equal(OU.mergeValues(p).signature, 'Al Fox\n2027 Kicker\n555-0100');
+  assert.equal(OU.mergeValues({ ...p, sig_on: true }).signature, 'Al'); assert.equal(OU.mergeValues({}).signature, '');
+});
+test('a subject without a class year gets advice', () => assert.match(OU.review({ ...brady, subject: 'Consistent from 50' })[0].text, /class year/));

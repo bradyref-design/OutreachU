@@ -1,31 +1,31 @@
 /* Cadence templates people can copy, and the optional sample data. */
 const TEMPLATES = [
   { name: 'First introduction', about: 'A short first email, two follow-ups, LinkedIn and a call over two weeks. Good for most schools.', steps: [
-    { day: 1, type: 'email', subject: '{{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I want to play for {{school}}. {{season_line}} {{why_school}} I wanted to know what your needs are for {{grad_year}}.\n\nMy film is linked below and I would love to connect over the phone to talk more.\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
+    { day: 1, type: 'email', subject: '{{grad_year}} {{position_short}}, {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I want to play for {{school}}. {{season_line}} Here is my film: {{film_link}}\n\n{{why_school}} Are you taking a {{grad_year}} {{position}}, and should I come to your camp?\n\nMy one-page profile is attached.\n\nBest,\n{{signature}}" },
     { day: 4, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nDid you get a chance to watch my film? {{film_link}}\n\nWhere do you stand at {{position}} for {{grad_year}}?\n\nBest,\n{{first_name}}" },
     { day: 7, type: 'call', subject: 'Call the football office', body: "Hi, this is {{full_name}}, {{a_position}} from {{high_school}}. I emailed Coach {{coach_last_name}} this week about {{school}}'s needs for {{grad_year}}. When is a good time to catch the coach?" },
-    { day: 10, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nI want to compete in front of your staff. Which of your camps should I be at?\n\nBest,\n{{first_name}}\n{{phone}}" },
+    { day: 10, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nI want to compete in front of your staff. Which of your camps should I be at?\n\nBest,\n{{first_name}}" },
     { day: 14, type: 'social', subject: 'Follow the coach and program', body: 'Follow Coach {{coach_last_name}} and the {{school}} program account. Watch for roster news you can use in your next email.' },
     { day: 2, type: 'li_connect', subject: 'Connect on LinkedIn', body: "Find Coach {{coach_last_name}} on LinkedIn and send a connection request. You don't need to add a note. Your message comes next, once they accept." },
     { day: 2, type: 'li_message', subject: 'LinkedIn message', body: "Hi Coach {{coach_last_name}}, thanks for connecting. I'm a {{grad_year}} {{position}} looking to play at {{school}}. Who is the best person to speak to about this position? Any help is appreciated." } ] },
   { name: 'New film update', about: 'Three light touches for coaches who already know your name.', steps: [
-    { day: 1, type: 'email', subject: 'New film: {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI have new film, linked below. {{season_line}} {{why_school}}\n\nWhat would you want to see from me next?\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
-    { day: 6, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nWhat did you think of the new film? {{film_link}}\n\nI can talk any evening this week.\n\nBest,\n{{first_name}}\n{{phone}}" },
+    { day: 1, type: 'email', subject: '{{grad_year}} {{position_short}}, new film: {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI have new film: {{film_link}}\n\n{{season_line}} {{why_school}} What would you want to see from me next?\n\nMy updated one-page profile is attached.\n\nBest,\n{{signature}}" },
+    { day: 6, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nWhat did you think of the new film? {{film_link}}\n\nBest,\n{{first_name}}" },
     { day: 12, type: 'call', subject: 'Short check-in call', body: 'Ask what the coach thought of the new film, and what the next step would be.' } ] },
   { name: 'Before and after a camp', about: 'Get on their radar before you arrive and write back while they remember you.', steps: [
-    { day: 1, type: 'email', subject: 'At your camp: {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I will be at your camp. {{season_line}} {{why_school}}\n\nWhat do you want to see from {{a_position}} that day? My film is linked below.\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
+    { day: 1, type: 'email', subject: '{{grad_year}} {{position_short}} at your camp, {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I will be at your camp. {{season_line}} Here is my film: {{film_link}}\n\n{{why_school}} What do you want to see from {{a_position}} that day?\n\nMy one-page profile is attached.\n\nBest,\n{{signature}}" },
     { day: 8, type: 'task', subject: 'Write down what you worked on at camp', body: 'Note one thing Coach {{coach_last_name}} told you. Use it in the next email.' },
-    { day: 9, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nThank you for the work at camp. Where do I stand with you for {{grad_year}}?\n\nI would love to talk by phone this week.\n\nBest,\n{{first_name}}\n{{phone}}" } ] },
+    { day: 9, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nThank you for the work at camp. Where do I stand with you for {{grad_year}}?\n\nBest,\n{{first_name}}" } ] },
   { name: 'LinkedIn first', about: 'Connect on LinkedIn, message when they accept, then email. Also works for coaches with no email address.', steps: [
     { day: 1, type: 'li_connect', subject: 'Connect on LinkedIn', body: "Find Coach {{coach_last_name}} on LinkedIn and send a connection request. You don't need to add a note. Your message comes next, once they accept." },
     { day: 1, type: 'li_message', subject: 'LinkedIn message', body: "Hi Coach {{coach_last_name}}, thanks for connecting. I'm a {{grad_year}} {{position}} looking to play at {{school}}. Who is the best person to speak to about this position? Any help is appreciated." },
-    { day: 4, type: 'email', subject: '{{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I want to play for {{school}}. {{season_line}} {{why_school}} I wanted to know what your needs are for {{grad_year}}.\n\nMy film is linked below and I would love to connect over the phone to talk more.\n\nBest,\n{{first_name}}\n{{phone}}\n\n{{film_link}}" },
+    { day: 4, type: 'email', subject: '{{grad_year}} {{position_short}}, {{proof}}', body: "Hi Coach {{coach_last_name}},\n\nI am {{a_position}} from {{high_school}} and I want to play for {{school}}. {{season_line}} Here is my film: {{film_link}}\n\n{{why_school}} Are you taking a {{grad_year}} {{position}}, and should I come to your camp?\n\nMy one-page profile is attached.\n\nBest,\n{{signature}}" },
     { day: 9, type: 'email', reply: true, subject: '', body: "Hi Coach {{coach_last_name}},\n\nDid you get a chance to watch my film? {{film_link}}\n\nWhere do you stand at {{position}} for {{grad_year}}?\n\nBest,\n{{first_name}}" } ] }
 ];
 
 /* Examples shown as hints. Athletes write their own; nothing here goes into an email. */
 const POSITIONS = [
-  [/kick/i, 'Consistent from 50', 'This season I was 9/10 on field goals and 100 percent within 40.', ['Field goals made', 'Longest field goal', 'Kickoff average', 'Kickoff hang time']],
+  [/kick/i, '9/10 on FGs, consistent from 50', 'This season I was 9/10 on field goals and 100 percent within 40.', ['Field goals made', 'Longest field goal', 'Kickoff average', 'Kickoff hang time']],
   [/punt/i, '43-yard average, 4.4 hang time', 'This season I averaged 43 yards and put 14 punts inside the 20.', ['Punt average', 'Hang time', 'Punts inside the 20']],
   [/snap/i, '0.70 snaps, no misses', 'This season I had 61 punt snaps and none were off target.', ['Punt snap time', 'Field goal snap time', '40-yard dash']],
   [/quarterback|^qb/i, '68 percent as a junior', 'This season I completed 68 percent with 24 touchdowns and 5 interceptions.', ['Completion percentage', 'Passing yards', 'Touchdowns to interceptions', '40-yard dash']],
@@ -38,16 +38,17 @@ const POSITIONS = [
 ];
 const positionHints = p => { const [, proof, season, metrics] = POSITIONS.find(x => x[0].test(p || '')) || [0, 'Your best number in a few words', 'This season I...', ['40-yard dash', 'Bench press', 'Vertical jump']]; return { proof, season, metrics }; };
 
-/* The first release's wording, by fingerprint, so cadences still using it can be offered the new one. */
+/* Earlier releases' wording, by fingerprint, so cadences still using it can be offered the new one. */
 const fingerprint = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
-const OLD_STEPS = { 1969438196: [0, 0], 3846312976: [0, 1], 2603997981: [0, 2], 466713643: [0, 3], 1382973654: [0, 4], 3026333106: [1, 0], 337044440: [1, 1], 894423142: [1, 2], 638165232: [2, 0], 282097778: [2, 1], 3070010344: [2, 2] };
+const OLD_STEPS = { 1969438196: [0, 0], 3846312976: [0, 1], 2603997981: [0, 2], 466713643: [0, 3], 1382973654: [0, 4], 3026333106: [1, 0], 337044440: [1, 1], 894423142: [1, 2], 638165232: [2, 0], 282097778: [2, 1], 3070010344: [2, 2], 3574616854: [0, 0], 1297442690: [0, 3], 3019338448: [1, 0], 2603629448: [1, 1], 1390473329: [2, 0], 3250730727: [2, 2] };
+const OLD_SUBJECTS = ["{{grad_year}} {{position}} interested in {{school}} - {{full_name}}","","Call the football office","Follow the coach and program","New film - {{full_name}}, {{grad_year}} {{position}}","Short check-in call","Attending your camp - {{full_name}}, {{grad_year}} {{position}}","Write down what you worked on at camp","{{proof}}","Connect on LinkedIn","LinkedIn message","New film: {{proof}}","At your camp: {{proof}}"];
 const oldSteps = cadence => cadence.steps.filter(s => OLD_STEPS[fingerprint(s.body || '')]);
-const refreshStep = s => { const at = OLD_STEPS[fingerprint(s.body || '')]; if (!at) return s; const { subject, body } = TEMPLATES[at[0]].steps[at[1]]; return { ...s, subject, body }; };
+const refreshStep = s => { const at = OLD_STEPS[fingerprint(s.body || '')]; if (!at) return s; const { subject, body } = TEMPLATES[at[0]].steps[at[1]]; return { ...s, subject: OLD_SUBJECTS.includes(s.subject) ? subject : s.subject, body }; };
 
 /* Every school, person and address here is invented. example.edu can't receive mail. */
 function sampleData(uid, today, addDays) {
   const profile = { demo: true, name: 'Jordan Avery', sport: 'Football', position: 'Kicker', grad_year: '2028', high_school: 'Cedar Ridge High School', hometown: 'Ocala, FL', height: "5'11\"", weight: '175 lbs', gpa: '3.7', email: 'jordan@example.com', phone: '555-0142',
-    proof: '48-yard field goal', season_line: 'This season I was 11/13 on field goals and perfect inside 40.',
+    proof: '11/13 on FGs, long of 48', season_line: 'This season I was 11/13 on field goals and perfect inside 40.',
     bio: 'Two-year varsity starter on field goals and kickoffs. I also play soccer and plan to study business.',
     metrics: [{ label: 'Longest field goal', value: '48 yards' }, { label: 'Kickoff average', value: '62 yards' }, { label: 'Hang time', value: '3.8 seconds' }, { label: '40-yard dash', value: '4.9' }],
     films: [{ label: 'Junior season highlights', url: 'https://example.com/jordan-avery-film' }] };

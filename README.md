@@ -8,6 +8,7 @@ OutreachU helps high school athletes run structured outreach to college coaches:
   - `js/logic.js`: cadence timing, personalization and CSV import. No screen code, and covered by tests.
   - `js/store.js`: the only file that knows where data is saved. Change this one to move to a real server.
   - `js/templates.js`: starter cadences and made-up sample data.
+  - `js/onepager.js`: the one-page PDF, built on the athlete's device with jsPDF (`vendor/`, MIT) and the Archivo font (`fonts/`, OFL).
   - `js/app.js`: the screens.
   - `data/coaches.csv`: made-up coaches in the directory's format. The live list is published to the app, not kept here.
 - `tools/check-coaches.js` checks a new coach list before it goes live.
@@ -43,6 +44,10 @@ When the app is published as a Claude artifact, each signed-in person gets their
 ## Writing rules
 
 `review()` in `logic.js` checks every message. Filler openers such as "hope this email finds you well", a missing or generic reason for the school, and a reason already used for another school hold the message. Length, vague subjects and missing numbers only get advice. The reason always comes from the athlete; the app never writes one.
+
+## One-pager, signature and film picture
+
+All three come from the profile and are saved by the athlete, never put online, because many athletes are minors. The athlete attaches the PDF and sets up the Gmail signature by hand.
 
 ## LinkedIn
 

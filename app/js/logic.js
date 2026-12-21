@@ -55,7 +55,7 @@
   /* ---- Personalization ---- */
   const FIELDS = {
     coach_last_name: "Coach's last name", coach_name: "Coach's full name", school: 'School',
-    why_school: 'Your reason for this school', proof: 'Subject line proof', season_line: 'Season in one sentence', a_position: 'Position with a/an', first_name: 'Your first name', full_name: 'Your full name',
+    why_school: 'Your reason for this school', proof: 'Subject line proof', season_line: 'Season in one sentence', a_position: 'Position with a/an', position_short: 'Position, abbreviated', signature: 'Your signature', first_name: 'Your first name', full_name: 'Your full name',
     grad_year: 'Graduation year', position: 'Position', height: 'Height', weight: 'Weight', gpa: 'GPA',
     high_school: 'High school', hometown: 'Hometown', top_numbers: 'Your top numbers',
     film_link: 'Film link', phone: 'Phone', email: 'Your email'
@@ -70,6 +70,13 @@
   const withArticle = p => p && ((/^[A-Z]{2,3}\b/.test(p) ? /^[AEFHILMNORSX]/ : /^[aeiou]/i).test(p) ? 'an ' : 'a ') + p;
   // Lowercases "Kicker" but leaves "QB" and other abbreviations alone.
   const spoken = p => String(p || '').trim().split(/\s+/).map(w => /^[A-Z]{2,3}$/.test(w) ? w : w.toLowerCase()).join(' ');
+  const SHORT = [[/^kick|^place/i, 'K'], [/punt/i, 'P'], [/snap/i, 'LS'], [/quarterback/i, 'QB'], [/running ?back|tailback/i, 'RB'], [/fullback/i, 'FB'], [/receiver/i, 'WR'], [/tight end/i, 'TE'], [/offensive tackle/i, 'OT'], [/offensive guard/i, 'OG'], [/^center/i, 'C'], [/offensive line/i, 'OL'],
+    [/defensive end/i, 'DE'], [/defensive tackle|nose/i, 'DT'], [/defensive line/i, 'DL'], [/edge/i, 'EDGE'], [/linebacker/i, 'LB'], [/corner/i, 'CB'], [/safety/i, 'S'], [/defensive back/i, 'DB'], [/athlete/i, 'ATH']];
+  // "Kicker / Punter" becomes "K/P". Anything unknown is left as written.
+  const shortPosition = p => String(p || '').split(/\s*(?:\/|,|&|\band\b)\s*/).filter(Boolean).map(x => (SHORT.find(s => s[0].test(x)) || [0, x.trim()])[1]).join('/');
+  const filmLink = p => ((p.films || []).find(f => f.url) || {}).url;
+  // The signature, line by line. The first line is the name.
+  const signatureLines = (p = {}) => p.name ? [p.name, [p.grad_year, p.position].filter(Boolean).join(' '), p.high_school, [p.height, p.weight, p.gpa && p.gpa + ' GPA'].filter(Boolean).join(', '), filmLink(p) && 'Film: ' + filmLink(p), p.phone].filter(Boolean) : [];
   function mergeValues(profile = {}, coach = {}) {
     const p = profile, metrics = (p.metrics || []).filter(m => m.label && m.value);
     return {
@@ -79,7 +86,9 @@
       position: spoken(p.position), height: p.height, weight: p.weight, gpa: p.gpa,
       high_school: String(p.high_school || '').replace(/ (senior )?high( school)?$/i, ''), hometown: p.hometown,
       top_numbers: metrics.slice(0, 3).map(m => `${m.label}: ${m.value}`).join(', '),
-      film_link: ((p.films || []).find(f => f.url) || {}).url, phone: p.phone, email: p.email
+      film_link: filmLink(p), position_short: shortPosition(p.position),
+      // The message already has the film link. Once the full signature is set up in Gmail, the message itself only needs a first name.
+      signature: p.sig_on ? String(p.name || '').trim().split(/\s+/)[0] : signatureLines(p).filter(l => !l.startsWith('Film: ')).join('\n'), phone: p.phone, email: p.email
     };
   }
   // Fills {{fields}}. An unknown or empty one stays visible in the text and is listed in missing.
@@ -126,7 +135,8 @@
         else if (!body.includes(String(why).trim().replace(/[.!?]$/, ''))) fix('Your reason for this school is not in the message as you wrote it. Check that it still says something only this coach would get.');
       }
       if (!subject.trim()) stop('Add a subject. Your best proof in a few words works well.');
-      else if (words(subject) > 8) fix('Shorten the subject to a few words.');
+      else if (words(subject) > 9) fix('Shorten the subject to a few words.');
+      if (subject.trim() && !/\b20\d\d\b|grad_year/.test(subject)) fix('Put your class year in the subject. Coaches sort by it first.');
       if (/\b(recruit\w*|prospect|interested|introduction|student[- ]athlete)\b/i.test(subject)) fix('Make the subject something you have done, not what you want.');
       if (!/\d/.test(body.replace(/https?:\S+/g, '').replace(/\b20\d\d\b/g, '')) && !/season_line|top_numbers/.test(body)) fix('Add one or two real numbers.');
       if (!/https?:\/\/|film_link/.test(body)) fix('Add your film link.');
@@ -262,5 +272,5 @@
 
   const isSpecialTeams = c => /special|kick|punt|snap/i.test(c.title || '');
 
-  return { today, addDays, daysBetween, sortSteps, nextStep, linkedInStep, isOver, usesLinkedIn, staggerStarts, FIELDS, lastName, mergeValues, fill, shortSchool, review, reasonProblem, words, COLUMNS, EMAIL_STATUS, mergeCoach, validEmail, parseCSV, planImport, readDirectory, joinDirectory, toCSV, isSpecialTeams };
+  return { today, addDays, daysBetween, sortSteps, nextStep, linkedInStep, isOver, usesLinkedIn, staggerStarts, FIELDS, lastName, mergeValues, shortPosition, signatureLines, filmLink, fill, shortSchool, review, reasonProblem, words, COLUMNS, EMAIL_STATUS, mergeCoach, validEmail, parseCSV, planImport, readDirectory, joinDirectory, toCSV, isSpecialTeams };
 });

@@ -89,8 +89,9 @@ function render() {
   }
   const banner = Store.mode === 'cloud' ? '' : `<div class="note bad">${Store.mode === 'browser' ? 'Your work is being saved in this browser only.' : 'Your work can\'t be saved here and will be gone when you close this page.'} Open OutreachU while signed in to Claude to keep it in your account.</div>`;
   const demo = hasDemo() ? `<div class="note"><span>You are looking at sample data. The people and schools are made up.</span><button data-act="clear-demo" class="push">Remove sample data</button></div>` : '';
-  const old = (v === 'today' || v === 'cadences') && cadences().some(c => oldSteps(c).length) ? '<div class="note"><span>The email templates are now shorter and more personal. Your cadences still have the old wording. Emails you edited yourself won\'t change.</span><button data-act="new-wording" class="push">Use the new wording</button></div>' : '';
+  const old = (v === 'today' || v === 'cadences') && cadences().some(c => oldSteps(c).length) ? '<div class="note"><span>The email templates have improved. Your cadences still have older wording. Emails you edited yourself won\'t change.</span><button data-act="new-wording" class="push">Use the new wording</button></div>' : '';
   main.innerHTML = banner + demo + old + { today: todayView, coaches: coachesView, cadences: cadencesView, profile: profileView, progress: progressView }[v](t);
+  if (v === 'profile') { drawFilm(); document.fonts?.ready.then(drawFilm); }
 }
 function saved() { const p = $('#saved'); if (p) p.innerHTML = problem ? `${esc(problem)} <button data-act="retry">Try again</button>` : 'We turn recruiting into a system.'; }
 
@@ -140,6 +141,7 @@ function ready(t, m = message(t)) {
   ${names.length ? `<p class="warn">Still blank: ${esc(names.join(', '))}. ${fixProfile ? 'Fill it in on your <a href="#profile">profile</a>, or edit' : 'Fill it in, or edit'} the message.</p>` : ''}
   ${reviewBox(found, m.missing.length || !(mail || t.step.type === 'li_message') ? 0 : OU.words(m.body))}
   ${mail && t.step.reply ? '<p class="soft">This is a follow-up. Copy it, open your last email to this coach and reply there, so the coach sees one conversation.</p>' : ''}
+  ${mail && /\battached\b/i.test(m.body) ? '<div class="note"><span><strong>This email says your one-pager is attached.</strong> Download it, then attach it in Gmail before you send.</span><button data-act="one-pager">Download the PDF</button></div>' : ''}
   <div class="row">${mail ? (t.step.reply ? `<button data-act="copy">Copy message</button><a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Find the thread in Gmail</a>` : `<a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Open in Gmail</a><button data-act="copy">Copy</button>`) : ''}
   ${li ? `<a class="btn" href="${esc(linkedInUrl(c))}" target="_blank" rel="noopener">${c.linkedin ? 'Open their LinkedIn' : 'Find them on LinkedIn'}</a>${t.step.type === 'li_message' ? '<button data-act="copy">Copy message</button>' : ''}` : ''}
   ${t.step.type === 'call' && c.phone ? `<a class="btn" href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}
@@ -204,17 +206,47 @@ function stepCard(s, i) {
   <div><button class="quiet" data-act="preview" data-id="${s.id}">Preview with a coach</button></div></div></article>`;
 }
 
-const PF = [['Who you are', [['name', 'Full name'], ['sport', 'Sport'], ['position', 'Position'], ['grad_year', 'Graduation year'], ['high_school', 'High school'], ['hometown', 'Hometown and state']]], ['Size and school', [['height', 'Height'], ['weight', 'Weight'], ['gpa', 'GPA']]], ['Contact', [['email', 'Email', 'email'], ['phone', 'Phone', 'tel']]]];
+const PF = [['Who you are', [['name', 'Full name'], ['sport', 'Sport'], ['position', 'Position'], ['grad_year', 'Graduation year'], ['high_school', 'High school'], ['hometown', 'Hometown and state']]], ['Size and school', [['height', 'Height'], ['weight', 'Weight'], ['gpa', 'GPA'], ['test_score', 'SAT or ACT, if you have one']]], ['Contact', [['email', 'Email', 'email'], ['phone', 'Phone', 'tel'], ['hs_coach', 'High school coach and contact']]]];
 function profileView() {
   const p = profile(), pairs = (k, a, b) => (p[k] || []).map((m, i) => `<div class="pair"><input id="${k}-l-${i}" aria-label="${a}" placeholder="${a}" data-list="${k}" data-i="${i}" data-k="label" value="${esc(m.label)}"><input id="${k}-v-${i}" aria-label="${b}" placeholder="${b}" data-list="${k}" data-i="${i}" data-k="${k === 'films' ? 'url' : 'value'}" value="${esc(m.value ?? m.url)}"><button data-act="del-pair" data-list="${k}" data-i="${i}" aria-label="Remove">×</button></div>`).join('');
   return head('Your profile', 'Enter this once. It fills in your emails and makes the card coaches can read.', '<button data-act="copy-profile">Copy as text</button>') +
   `<div class="prof"><div>${PF.map(([t, fs]) => `<fieldset><legend>${t}</legend><div class="two">${fs.map(([k, l, type]) => `<label>${l}<input id="p-${k}" data-prof="${k}" type="${type || 'text'}" autocomplete="off" value="${esc(p[k])}"></label>`).join('')}</div></fieldset>`).join('')}
-  <fieldset><legend>Your pitch</legend><p class="soft">These two lines open every first email. Short and true beats impressive.</p><label>Best proof, in a few words. This is your subject line<input id="p-proof" data-prof="proof" autocomplete="off" placeholder="Example: ${esc(positionHints(p.position).proof)}" value="${esc(p.proof)}"></label><label>Your season in one sentence, with one or two numbers<input id="p-season_line" data-prof="season_line" autocomplete="off" placeholder="Example: ${esc(positionHints(p.position).season)}" value="${esc(p.season_line)}"></label></fieldset>
+  <fieldset><legend>Your pitch</legend><p class="soft">These two lines go in every first email. Short and true beats impressive.</p><label>Best proof, in a few words. It goes in your subject line after your class year and position<input id="p-proof" data-prof="proof" autocomplete="off" placeholder="Example: ${esc(positionHints(p.position).proof)}" value="${esc(p.proof)}"></label><label>Your season in one sentence, with one or two numbers<input id="p-season_line" data-prof="season_line" autocomplete="off" placeholder="Example: ${esc(positionHints(p.position).season)}" value="${esc(p.season_line)}"></label></fieldset>
   <fieldset><legend>Numbers and stats</legend><p class="soft">These show on your card.</p>${pairs('metrics', 'What it measures', 'Your number')}<div class="row"><button data-act="add-pair" data-list="metrics">Add a number</button>${p.position && !(p.metrics || []).length ? '<button class="quiet" data-act="suggest">Add the usual ones for my position</button>' : ''}</div></fieldset>
   <fieldset><legend>Film</legend>${pairs('films', 'Title', 'https:// link')}<div class="row"><button data-act="add-pair" data-list="films">Add a film link</button></div></fieldset>
   <fieldset><legend>About you</legend><label>Short bio<textarea id="p-bio" data-prof="bio" style="min-height:120px">${esc(p.bio)}</textarea></label></fieldset></div>
-  <section class="card" id="card" aria-label="What a coach sees">${card(p)}</section></div>`;
+  <div class="stackv side"><section class="card" id="card" aria-label="What a coach sees">${card(p)}</section>
+  <section class="tool"><h2>Your one-pager</h2><p class="soft">Everything a coach looks for on one page, as a PDF. Attach it to your first email to each coach.</p><div id="gaps">${gaps(p)}</div><div><button class="primary" data-act="one-pager">Download the PDF</button></div></section>
+  <section class="tool"><h2>Your email signature</h2><div id="signature" class="sig">${signature(p)}</div><div><button data-act="copy-signature">Copy signature</button></div>
+  <h3>Film picture</h3><p class="soft">A picture coaches can click to watch your film, with nothing to attach. Add a still from your film, or use it as it is.</p>
+  <canvas id="film-pic" width="640" height="360" role="img" aria-label="Your film picture with a play button"></canvas>
+  <div class="row"><label class="btn">Choose a still<input type="file" id="still" accept="image/*" class="hide"></label><button data-act="film-picture"${OU.filmLink(p) ? '' : ' disabled'}>Download the picture</button></div>${OU.filmLink(p) ? '' : '<p class="soft">Add your film link first, so the picture has somewhere to go.</p>'}
+  <details><summary>How to add it to Gmail</summary><ol><li>On a computer, open Gmail, click the gear, then See all settings.</li><li>On the General tab, scroll to Signature and click Create new.</li><li>Paste your signature in.</li><li>For the picture, click Insert image under the box, then Upload, and choose the picture you downloaded. Click it to pick Small or Medium.</li><li>With the picture selected, click the link button and paste your film link${OU.filmLink(p) ? `: <span class="copyable">${esc(OU.filmLink(p))}</span>` : ''}.</li><li>Choose the signature for new emails, then click Save Changes at the bottom.</li><li>Send yourself a test and click the picture.</li></ol><p class="soft">Keep the Watch my film text link too. Some email apps hide pictures until the reader allows them.</p></details>
+  <label class="check"><input type="checkbox" id="sig-on" data-sig${p.sig_on ? ' checked' : ''}> It's in my Gmail now</label><p class="soft">Until you tick this, OutreachU adds these lines to the end of your first emails.</p></section></div></div>`;
 }
+function gaps(p) {
+  const miss = [['name', 'name'], ['grad_year', 'class year'], ['position', 'position'], ['height', 'height'], ['weight', 'weight'], ['gpa', 'GPA'], ['phone', 'phone'], ['email', 'email']].filter(([k]) => !p[k]).map(x => x[1]);
+  if (!(p.metrics || []).some(m => m.label && m.value)) miss.push('key numbers'); if (!(p.films || []).some(f => f.url)) miss.push('film link');
+  return miss.length ? `<p class="warn">Still missing: ${esc(miss.join(', '))}.</p>` : '';
+}
+// Email-safe markup: plain tags and inline styles survive a paste into Gmail.
+function signature(p) {
+  const l = OU.signatureLines(p), film = (p.films || []).find(f => link(f.url)); if (!l.length) return '<span class="soft">Add your name to see your signature.</span>';
+  return l.map((x, i) => i === 0 ? `<b>${esc(x)}</b>` : x.startsWith('Film: ') && film ? `<a href="${esc(film.url)}">Watch my film</a>` : esc(x)).join('<br>');
+}
+// A 16:9 picture with a play button. The still never leaves this device and isn't saved.
+let still = null;
+function drawFilm() {
+  const cv = $('#film-pic'); if (!cv) return; const x = cv.getContext('2d'), W = cv.width, H = cv.height, p = profile();
+  x.fillStyle = '#1d35c9'; x.fillRect(0, 0, W, H);
+  if (still) { const k = Math.max(W / still.width, H / still.height); x.drawImage(still, (W - still.width * k) / 2, (H - still.height * k) / 2, still.width * k, still.height * k); }
+  else { x.fillStyle = '#ffffff40'; for (let i = 1; i < 32; i++) { const h = i % 5 ? 12 : 26; x.fillRect(i * 20, 0, 2, h); x.fillRect(i * 20, H - 96 - h, 2, h); } }
+  x.fillStyle = still ? '#14172bd9' : '#14172b'; x.fillRect(0, H - 96, W, 96);
+  const cy = (H - 96) / 2; x.fillStyle = '#e5391a'; x.beginPath(); x.arc(W / 2, cy, 54, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.moveTo(W / 2 - 17, cy - 27); x.lineTo(W / 2 + 31, cy); x.lineTo(W / 2 - 17, cy + 27); x.fill();
+  const text = (t, y, w, size) => { do x.font = `${w} ${size}px Archivo, Arial, sans-serif`; while (x.measureText(t).width > W - 48 && --size > 12); x.fillText(t, 24, y); };
+  text(p.name ? `Watch ${p.name}'s film` : 'Watch my film', H - 52, 800, 32); text([[p.grad_year, p.position].filter(Boolean).join(' '), p.proof].filter(Boolean).join(', '), H - 20, 500, 21);
+}
+function drawProfile(p) { drawFilm(); if ($('#card')) { $('#card').innerHTML = card(p); $('#gaps').innerHTML = gaps(p); $('#signature').innerHTML = signature(p); } }
 function card(p) {
   const stats = [...(p.metrics || []).filter(m => m.label && m.value).map(m => [m.label, m.value]), ['Height', p.height], ['Weight', p.weight], ['GPA', p.gpa]].filter(x => x[1]);
   return `<h2>${esc(p.name || 'Your name')}</h2><p>${esc([p.position, p.grad_year && 'Class of ' + p.grad_year].filter(Boolean).join(', ') || 'Position and class year')}</p><p>${esc([p.high_school, p.hometown].filter(Boolean).join(' · '))}</p>${stats.length ? `<dl>${stats.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>` : ''}<p>${esc(p.bio)}</p>${(p.films || []).filter(f => f.url).map(f => `<p>${link(f.url) ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.label || 'Film')}</a>` : `${esc(f.label || 'Film')}: the link should start with https://`}</p>`).join('')}<p>${esc([p.email, p.phone].filter(Boolean).join(' · '))}</p>`;
@@ -302,6 +334,13 @@ const logged = (c, text) => [...(c.log || []), { on: OU.today(), at: Date.now(),
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch (e) { toast("Copying isn't allowed here. Select the text and copy it instead."); } }
 function addCadence(c) { change('Cadence added', () => Store.put('cadence', c)); ui.cadence = c.id; ui.step = null; render(); }
 
+async function saveFile(filename, data, done) {
+  if (!window.claude?.use) { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); return toast(done); }
+  const d = await claude.use('downloads'), no = "This view can't save files. Open OutreachU in a browser on a computer.";
+  if (!d) return toast(no);
+  try { await d.save({ filename, data }); toast(done); } catch (e) { toast(e?.code === 'declined' ? 'The file was not saved.' : e?.code === 'rate_limited' ? 'Another save is still open. Try again in a moment.' : no); }
+}
+
 const ACT = {
   undo() { const u = lastUndo; lastUndo = null; $('#toast').innerHTML = ''; if (u) { u(); render(); } },
   retry() { problem = ''; saved(); Store.retry(); },
@@ -350,7 +389,19 @@ const ACT = {
   'add-pair'(b) { const k = b.dataset.list; profEdit(p => p[k].push(k === 'films' ? { label: '', url: '' } : { label: '', value: '' })); render(); $(`#${k}-l-${profile()[k].length - 1}`)?.focus(); },
   'del-pair'(b) { change('Removed', () => profEdit(p => p[b.dataset.list].splice(+b.dataset.i, 1))); },
   suggest() { profEdit(p => { p.metrics = positionHints(p.position).metrics.map(label => ({ label, value: '' })); }); render(); },
-  'new-wording'() { change('Emails updated to the new wording', () => { cadences().forEach(c => { if (oldSteps(c).length) Store.put('cadence', { ...c, steps: c.steps.map(refreshStep) }); }); if (profile().demo && !profile().proof) { const s = sampleData(uid, OU.today(), OU.addDays).profile; Store.put('profile', { ...profile(), proof: s.proof, season_line: s.season_line }); } }); },
+  'new-wording'() { change('Emails updated to the new wording', () => { cadences().forEach(c => { if (oldSteps(c).length) Store.put('cadence', { ...c, steps: c.steps.map(refreshStep) }); }); if (profile().demo) { const s = sampleData(uid, OU.today(), OU.addDays).profile; Store.put('profile', { ...profile(), proof: s.proof, season_line: s.season_line }); } }); },
+  async 'one-pager'(b) {
+    b.disabled = true;
+    try { const p = profile(); await saveFile(OnePager.filename(p), await OnePager.build(p), 'One-pager saved. Attach it in Gmail before you send.'); }
+    catch (e) { console.warn(e); toast("The PDF couldn't be made. Please try again."); }
+    finally { b.disabled = false; }
+  },
+  async 'film-picture'() { drawFilm(); const data = await new Promise(ok => $('#film-pic').toBlob(ok, 'image/png')); await saveFile(OnePager.filename(profile()).replace(/\.pdf$/, '-film.png'), data, 'Picture saved. Add it to your Gmail signature next.'); },
+  'copy-signature'() {
+    const el = $('#signature'), range = document.createRange(), sel = getSelection(); range.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(range);
+    let done = false; try { done = document.execCommand('copy'); } catch (e) { /* handled below */ }
+    if (done) sel.removeAllRanges(); toast(done ? 'Signature copied. Paste it into your Gmail settings.' : 'The signature is selected. Press Ctrl+C, or Cmd+C on a Mac, to copy it.');
+  },
   'copy-profile'() { const p = profile(); copy([p.name, [p.position, p.grad_year && 'Class of ' + p.grad_year].filter(Boolean).join(', '), [p.high_school, p.hometown].filter(Boolean).join(', '), '', ...[['Height', p.height], ['Weight', p.weight], ['GPA', p.gpa], ...(p.metrics || []).map(m => [m.label, m.value])].filter(x => x[1]).map(x => x.join(': ')), '', p.bio, ...(p.films || []).filter(f => f.url).map(f => `${f.label || 'Film'}: ${f.url}`), [p.email, p.phone].filter(Boolean).join(' | ')].filter(x => x != null).join('\n')); }
 };
 function refreshRows() { const r = $('#rows'); if (r) r.innerHTML = rows(); }
@@ -395,17 +446,19 @@ document.addEventListener('input', e => {
   }
   if (d.cad) later('cad', () => cadEdit(c => { c.name = val || 'Untitled cadence'; }));
   if (d.step && d.step !== 'day' && el.tagName !== 'SELECT' && el.type !== 'checkbox') { const id = ui.cadence; later(d.step + d.id, () => { if (ui.cadence === id) cadEdit(c => { const s = c.steps.find(x => x.id === d.id); if (s) { s[d.step] = val; const v = $('#rev-' + s.id); if (v) v.innerHTML = stepReview(s); } }); }); }
-  if (d.prof) { later('p' + d.prof, () => { const p = profEdit(p => { p[d.prof] = val.trim(); }); const c = $('#card'); if (c) c.innerHTML = card(p); }); }
-  if (d.list && d.k) later(d.list + d.i + d.k, () => { const p = profEdit(p => { if (p[d.list][+d.i]) p[d.list][+d.i][d.k] = val.trim(); }); const c = $('#card'); if (c) c.innerHTML = card(p); });
+  if (d.prof) { later('p' + d.prof, () => { const p = profEdit(p => { p[d.prof] = val.trim(); }); drawProfile(p); }); }
+  if (d.list && d.k) later(d.list + d.i + d.k, () => { const p = profEdit(p => { if (p[d.list][+d.i]) p[d.list][+d.i][d.k] = val.trim(); }); drawProfile(p); });
   keep();
 });
 document.addEventListener('change', async e => {
   const el = e.target, d = el.dataset; settle();
   if (el.id === 'enroll-cadence') { const { cadence, ...rest } = Object.fromEntries(new FormData(el.form)); open('enroll', cadence, { start: rest.start, per: rest.per }); $('#enroll-cadence').focus(); }
+  if ('sig' in d) profEdit(p => { p.sig_on = el.checked; });
   if (d.filter) { ui.f[d.filter] = el.value; ui.page = 1; refreshRows(); }
   if (d.pick) { ui.picked = el.checked ? [...ui.picked, d.pick] : ui.picked.filter(x => x !== d.pick); refreshRows(); $(`[data-pick="${d.pick}"]`)?.focus(); }
   if (d.actChange === 'all') { const ids = filtered().map(x => x.c.id), s = new Set(ui.picked); ids.forEach(i => el.checked ? s.add(i) : s.delete(i)); ui.picked = [...s]; refreshRows(); $('#all')?.focus(); }
   if (d.step === 'day' || d.step === 'type' || d.step === 'reply') { cadEdit(c => { const s = c.steps.find(x => x.id === d.id); s[d.step] = d.step === 'day' ? Math.min(365, Math.max(1, Math.round(+el.value) || 1)) : d.step === 'reply' ? el.checked : el.value; if (s.type !== 'email') delete s.reply; }); render(); document.getElementById(el.id)?.focus(); }
+  if (el.id === 'still' && el.files[0]) { try { still = await createImageBitmap(el.files[0]); drawFilm(); } catch (x) { toast('That picture type can\'t be opened. Use a screenshot, JPG or PNG.'); } }
   if (el.id === 'file' && el.files[0]) showPlan(await el.files[0].text());
   keep();
 });
