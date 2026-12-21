@@ -9,7 +9,7 @@ OutreachU helps high school athletes run structured outreach to college coaches:
   - `js/store.js`: the only file that knows where data is saved. Change this one to move to a real server.
   - `js/templates.js`: starter cadences and made-up sample data.
   - `js/app.js`: the screens.
-  - `data/coaches.csv`: the built-in coach directory everyone sees.
+  - `data/coaches.csv`: made-up coaches in the directory's format. The live list is published to the app, not kept here.
 - `tools/check-coaches.js` checks a new coach list before it goes live.
 - `tests/` checks the rules in `logic.js`.
 - `collector/` is where the coach email collector goes. It hands coaches to the app as a CSV file.
@@ -22,11 +22,11 @@ OutreachU helps high school athletes run structured outreach to college coaches:
 
 ## Refreshing the coach directory
 
-The refresh replaces one file, `app/data/coaches.csv`, and nothing else. It has the columns above plus `coach_id` (one per person per school, never reused or changed) and `status` (`active` or `left`).
+The refresh replaces one file in the published app, `data/coaches.csv`, and nothing else. It has the columns above plus `coach_id` (one per person per school, never reused or changed) and `status` (`active` or `left`).
 
 1. Write the full new list. People who leave stay in it as `left`. If a school's site couldn't be read, keep its previous rows.
-2. Run `node tools/check-coaches.js new.csv app/data/coaches.csv`. If it fails, stop and find out why.
-3. Copy the file over `app/data/coaches.csv`, commit it, and republish that one file to the app as `data/coaches.csv`.
+2. Run `node tools/check-coaches.js new.csv previous.csv`, where `previous.csv` is the list now live. If it fails, stop and find out why.
+3. Publish that one file to the app as `data/coaches.csv`. Do not commit it: this repository only holds made-up coaches, because real names and emails don't belong in public code.
 
 Each athlete's notes, stage, cadences, bounced marks and corrected emails are saved separately and joined to the directory by `coach_id`, so a refresh can't erase them. If a coach in a running cadence is marked `left`, their messages go on hold and the athlete is told.
 
