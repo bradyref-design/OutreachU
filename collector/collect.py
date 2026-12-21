@@ -18,6 +18,7 @@ Rules it follows:
 - never decodes addresses that a site has deliberately hidden from automated tools
 """
 import collections
+import concurrent.futures
 import csv
 import datetime
 import re
@@ -42,7 +43,8 @@ TITLE = re.compile(r"coach|coordinator|director|analyst|assistant|manager|recrui
 
 
 # Staff who are not part of coaching or recruiting players
-NOT_COACHING = re.compile(r"trainer|therap|medicine|nutrition|graphic|creative|content|"
+NOT_COACHING = re.compile(r"trainer|training intern|therap|medicine|nutrition|dietitian|graphic|design|creative|content|"
+                          r"photograph|social media|sport science|executive assistant|"
                           r"administrative (?:assistant|support)|equipment|video|communications", re.I)
 SHARED = re.compile(r"^(?:info|tickets?|athletics?|support|contact|webmaster|compliance|media|help|football|recruiting)[^@]*@", re.I)
 
@@ -133,7 +135,7 @@ def parse_list(html, base):
             continue
         if not re.fullmatch(r"[^\d@|]{4,60}", name) or " " not in name:
             continue
-        if re.search(r"\b(bio|profile|read more|view|full)\b", name, re.I):
+        if re.search(r"\b(bio|profile|read more|view|full|fax|phone|number|office)\b", name, re.I):
             continue
         # widest enclosing block that still belongs to this one person
         block = a
@@ -194,13 +196,23 @@ def office_inbox(html):
     return mails[0] if mails else ""
 
 
+def is_own(name, email):
+    """Whether the address is visibly built from this person's name"""
+    parts = name_parts(name)
+    return bool(parts) and email.split("@")[0] in {build(*parts) for build in PATTERNS.values()}
+
+
 def label_emails(rows, office=""):
     """Fill gaps with labelled guesses or the office inbox. Rows are one school's."""
     counts = collections.Counter(r["email"] for r in rows if r["email"])
     for r in rows:
         r["email_status"], r["email_note"] = ("posted", "") if r["email"] else ("none", "")
-        if r["email"] and (counts[r["email"]] > 1 or SHARED.match(r["email"])):
-            r["email_status"], r["email_note"] = "shared", "Office inbox listed for this person"
+        if r["email"] and not is_own(r["coach_name"], r["email"]) and (
+                counts[r["email"]] > 1 or SHARED.match(r["email"])):
+            owner = next((o["coach_name"] for o in rows if o["email"] == r["email"]
+                          and is_own(o["coach_name"], o["email"])), None)
+            r["email_status"] = "shared"
+            r["email_note"] = f"{owner}'s address, listed for this person too" if owner else "Shared inbox listed for this person"
     personal = [r for r in rows if r["email_status"] == "posted"]
     found = find_pattern(personal)
     guesses = {}
@@ -243,25 +255,34 @@ def collect(row, site):
     return label_emails(out, office_inbox(html))
 
 
-def main(src, dst):
+def collect_site(schools):
+    """Collect schools that share one website, one at a time."""
     site, rows, failed = Site(), [], 0
-    with open(src, newline="", encoding="utf-8") as f:
-        schools = list(csv.DictReader(f))
     for row in schools:
-        print(row["school"], file=sys.stderr)
-        if row.get("terms") != "ok":
-            print("  skipped: site terms not cleared", file=sys.stderr)
-            failed += 1
-            continue
         try:
+            if row.get("terms") != "ok":
+                raise PermissionError("site terms not cleared")
             got = collect(row, site)
         except (requests.RequestException, PermissionError) as e:
-            print(f"  skipped: {e}", file=sys.stderr)
+            print(f"{row['school']}: skipped, {e}", file=sys.stderr)
             failed += 1
             continue
-        print(f"  {len(got)} people, " +
-              ", ".join(f"{n} {s}" for s, n in collections.Counter(r["email_status"] for r in got).items()), file=sys.stderr)
+        tally = collections.Counter(r["email_status"] for r in got)
+        print(f"{row['school']}: {len(got)} people, {dict(tally)}", file=sys.stderr)
         rows += got
+    return rows, failed
+
+
+def main(src, dst):
+    sites, rows, failed = {}, [], 0
+    with open(src, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            sites.setdefault(urlsplit(row["url"]).netloc, []).append(row)
+    # different websites in parallel; each site still gets one slow request at a time
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        for got, skipped in pool.map(collect_site, sites.values()):
+            rows += got
+            failed += skipped
     if not rows:
         sys.exit("Nothing collected; no file written.")
     with open(dst, "w", newline="", encoding="utf-8") as f:

@@ -29,6 +29,7 @@ def test_profile():
 
 def test_slug_profile_and_plain_title():
     html = """<table><tr><td><a href="/staff/pat-doe">Pat Doe</a></td><td>Quarterbacks</td><td>205-555-0100</td></tr>
+    <tr><td><a href="/staff/fax-number">Fax Number</a></td></tr>
     <tr><td><a href="/staff/sam-roe">Sam Roe</a></td><td>205-555-0101</td></tr></table>"""
     assert [(p["name"], p["title"]) for p in parse_list(html, BASE)] == [("Pat Doe", "Quarterbacks"), ("Sam Roe", "")]
 
@@ -63,3 +64,9 @@ def test_shared_inbox():
     assert {r["email_status"] for r in out} == {"shared"}
     same = label_emails(rows(("Pat Doe", "staff@example.edu"), ("Sam Roe", "staff@example.edu")))
     assert {r["email_status"] for r in same} == {"shared"}
+
+
+def test_assistants_address_on_the_head_coach():
+    out = label_emails(rows(("Pat Doe", "sam.roe@example.edu"), ("Sam Roe", "sam.roe@example.edu")))
+    assert [r["email_status"] for r in out] == ["shared", "posted"]
+    assert out[0]["email_note"].startswith("Sam Roe's address")
