@@ -1,0 +1,137 @@
+/* OutreachU rules with no screen or storage code in them: dates, cadence timing,
+   personalization and CSV. Runs in the browser (window.OU) and in Node (tests). */
+(function (root, make) {
+  if (typeof module === 'object' && module.exports) module.exports = make();
+  else root.OU = make();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const pad = n => String(n).padStart(2, '0');
+  // Dates are plain local "YYYY-MM-DD" strings, so they sort and compare as text.
+  const today = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const toUTC = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  const addDays = (s, n) => new Date(toUTC(s) + n * 864e5).toISOString().slice(0, 10);
+  const daysBetween = (a, b) => Math.round((toUTC(b) - toUTC(a)) / 864e5);
+
+  /* ---- Cadence timing ---- */
+  const sortSteps = steps => steps.map((s, i) => [s, i]).sort((a, b) => a[0].day - b[0].day || a[1] - b[1]).map(x => x[0]);
+
+  // The step a coach is waiting on and the date it is due, or null when nothing is left.
+  // Later steps keep their spacing from the day the previous one was actually done,
+  // so running late never bunches follow-ups together.
+  function nextStep(enr, cadence) {
+    if (!enr || !cadence || enr.status !== 'active') return null;
+    const steps = sortSteps(cadence.steps || []), done = enr.done || [];
+    const last = done[done.length - 1], seen = new Set(done.map(d => d.stepId));
+    const step = steps.find(s => !seen.has(s.id) && (!last || s.day >= last.day));
+    if (!step) return null;
+    let due = last ? addDays(last.on, step.day - last.day) : addDays(enr.start, step.day - 1);
+    if (enr.snooze && enr.snooze > due) due = enr.snooze;
+    return { step, due, number: steps.indexOf(step) + 1, total: steps.length };
+  }
+
+  // Start dates that let in at most perDay new coaches a day.
+  const staggerStarts = (count, start, perDay) =>
+    Array.from({ length: count }, (_, i) => addDays(start, Math.floor(i / Math.max(1, perDay))));
+
+  /* ---- Personalization ---- */
+  const FIELDS = {
+    coach_last_name: "Coach's last name", coach_name: "Coach's full name", school: 'School',
+    why_school: 'Why this school', first_name: 'Your first name', full_name: 'Your full name',
+    grad_year: 'Graduation year', position: 'Position', height: 'Height', weight: 'Weight', gpa: 'GPA',
+    high_school: 'High school', hometown: 'Hometown', top_numbers: 'Your top numbers',
+    film_link: 'Film link', phone: 'Phone', email: 'Your email'
+  };
+  function lastName(name) {
+    const parts = String(name || '').replace(/^\s*(coach|dr\.?|mr\.?|mrs\.?|ms\.?)\s+/i, '').split(',')[0].trim().split(/\s+/);
+    while (parts.length > 1 && /^(jr|sr|ii|iii|iv|v)\.?$/i.test(parts[parts.length - 1])) parts.pop();
+    return parts[parts.length - 1] || '';
+  }
+  function mergeValues(profile = {}, coach = {}) {
+    const p = profile, metrics = (p.metrics || []).filter(m => m.label && m.value);
+    return {
+      coach_last_name: lastName(coach.coach_name), coach_name: coach.coach_name, school: coach.school, why_school: coach.why,
+      first_name: String(p.name || '').trim().split(/\s+/)[0], full_name: p.name, grad_year: p.grad_year,
+      position: String(p.position || '').toLowerCase(), height: p.height, weight: p.weight, gpa: p.gpa,
+      high_school: p.high_school, hometown: p.hometown,
+      top_numbers: metrics.slice(0, 3).map(m => `${m.label}: ${m.value}`).join(', '),
+      film_link: ((p.films || []).find(f => f.url) || {}).url, phone: p.phone, email: p.email
+    };
+  }
+  // Fills {{fields}}. An unknown or empty one stays visible in the text and is listed in missing.
+  function fill(text, values) {
+    const missing = [];
+    const out = String(text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (all, key) => {
+      const v = String(values[key] ?? '').trim();
+      if (v) return v;
+      if (!missing.includes(key)) missing.push(key);
+      return `{{${key}}}`;
+    });
+    return { text: out, missing };
+  }
+
+  /* ---- Coaches and CSV ---- */
+  const COLUMNS = ['school', 'division', 'conference', 'state', 'sport', 'coach_name', 'title', 'email', 'source_url', 'collected_on'];
+  const validEmail = s => /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[a-z]{2,}$/i.test(s || '');
+  const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+  function parseCSV(text) {
+    const rows = []; let row = [], cell = '', quoted = false;
+    text = String(text).replace(/^\uFEFF/, '');
+    const delim = (text.split(/\r?\n/)[0].match(/\t/g) || []).length > 2 ? '\t' : ',';
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (c === '"') quoted = false;
+        else cell += c;
+      } else if (c === '"' && !cell) quoted = true;
+      else if (c === delim) { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else cell += c;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(x => x.trim()));
+  }
+  const ALIAS = { name: 'coach_name', coach: 'coach_name', full_name: 'coach_name', email_address: 'email', university: 'school', college: 'school', role: 'title', position: 'title', source: 'source_url', url: 'source_url' };
+
+  const personKeys = c => [
+    c.email && `e|${c.email.toLowerCase()}|${lastName(c.coach_name).toLowerCase()}`,
+    c.coach_name && c.school && `n|${norm(c.school)}|${norm(c.coach_name)}|${norm(c.sport)}`
+  ].filter(Boolean);
+
+  // Compares a CSV with the coaches already saved. Changes nothing itself.
+  function planImport(text, existing, makeId) {
+    const rows = parseCSV(text);
+    if (rows.length < 2) return { error: 'This file has no coaches in it. It needs a header row and at least one coach.' };
+    const head = rows[0].map(h => { const k = h.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''); return COLUMNS.includes(k) ? k : ALIAS[k] || ''; });
+    if (!head.includes('school') || !(head.includes('coach_name') || head.includes('email')))
+      return { error: 'This file needs a "school" column and a "coach_name" or "email" column.' };
+    const index = new Map(), out = { add: [], update: [], same: 0, skipped: [], noEmail: 0 }, touched = new Map();
+    existing.forEach(c => personKeys(c).forEach(k => index.set(k, c)));
+    rows.slice(1).forEach((r, i) => {
+      const c = {};
+      head.forEach((k, j) => { const v = (r[j] || '').trim(); if (k && v && !c[k]) c[k] = v; });
+      if (!c.school || !(c.coach_name || c.email)) { out.skipped.push({ line: i + 2, why: 'no school, or no coach name or email' }); return; }
+      if (c.email) c.email = c.email.replace(/^mailto:/i, '');
+      if (c.email && !validEmail(c.email)) { out.skipped.push({ line: i + 2, why: `"${c.email}" is not a full email address, so the coach was kept without one`, kept: true }); delete c.email; }
+      if (!c.email) out.noEmail++;
+      const old = personKeys(c).map(k => index.get(k)).find(Boolean);
+      if (!old) { c.id = makeId(); out.add.push(c); touched.set(c.id, c); personKeys(c).forEach(k => index.set(k, c)); return; }
+      if (!Object.keys(c).some(k => c[k] !== old[k])) { out.same++; return; }
+      if (touched.has(old.id)) { Object.assign(touched.get(old.id), c, { id: old.id }); return; }
+      const merged = { ...old, ...c, id: old.id };
+      out.update.push(merged); touched.set(old.id, merged); personKeys(merged).forEach(k => index.set(k, merged));
+    });
+    return out;
+  }
+  function toCSV(coaches, columns = COLUMNS) {
+    // A leading = + - @ would run as a formula in a spreadsheet, so it is made plain text.
+    const q = v => { v = String(v ?? ''); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+    return [columns.join(','), ...coaches.map(c => columns.map(k => q(c[k])).join(','))].join('\r\n') + '\r\n';
+  }
+
+  const isSpecialTeams = c => /special|kick|punt|snap/i.test(c.title || '');
+
+  return { today, addDays, daysBetween, sortSteps, nextStep, staggerStarts, FIELDS, lastName, mergeValues, fill, COLUMNS, validEmail, parseCSV, planImport, toCSV, isSpecialTeams };
+});

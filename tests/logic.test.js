@@ -1,0 +1,53 @@
+const test = require('node:test'), assert = require('node:assert');
+const OU = require('../app/js/logic.js');
+const cad = { steps: [{ id: 'a', day: 1 }, { id: 'c', day: 7 }, { id: 'b', day: 4 }] };
+const enr = (done = [], more = {}) => ({ status: 'active', start: '2026-12-30', done, ...more });
+
+test('first step is due on the start date', () => assert.equal(OU.nextStep(enr(), cad).due, '2026-12-30'));
+test('steps run in day order and cross the new year', () => {
+  const n = OU.nextStep(enr([{ stepId: 'a', day: 1, on: '2026-12-30' }]), cad);
+  assert.deepEqual([n.step.id, n.due, n.number], ['b', '2027-01-02', 2]);
+});
+test('a late step pushes the next one back', () => assert.equal(OU.nextStep(enr([{ stepId: 'a', day: 1, on: '2027-01-05' }]), cad).due, '2027-01-08'));
+test('postponing moves the date later, never earlier', () => {
+  assert.equal(OU.nextStep(enr([], { snooze: '2027-01-03' }), cad).due, '2027-01-03');
+  assert.equal(OU.nextStep(enr([], { snooze: '2026-12-01' }), cad).due, '2026-12-30');
+});
+test('nothing is due after the last step or once a coach replies', () => {
+  assert.equal(OU.nextStep(enr([{ stepId: 'c', day: 7, on: '2027-01-05' }]), cad), null);
+  assert.equal(OU.nextStep(enr([], { status: 'replied' }), cad), null);
+});
+test('a step deleted from the cadence does not restart the coach', () => assert.equal(OU.nextStep(enr([{ stepId: 'gone', day: 5, on: '2027-01-01' }]), cad).step.id, 'c'));
+test('new coaches are spread out by day', () => assert.deepEqual(OU.staggerStarts(5, '2026-12-31', 2), ['2026-12-31', '2026-12-31', '2027-01-01', '2027-01-01', '2027-01-02']));
+test('last names skip suffixes and titles', () => {
+  assert.equal(OU.lastName('Terry Mason Jr.'), 'Mason'); assert.equal(OU.lastName('Coach Lee Donnelly III'), 'Donnelly'); assert.equal(OU.lastName(''), '');
+});
+test('empty fields stay visible and are reported', () => {
+  const r = OU.fill('Coach {{coach_last_name}}, {{ why_school }} {{nope}}', OU.mergeValues({}, { coach_name: 'Al Fox' }));
+  assert.equal(r.text, 'Coach Fox, {{why_school}} {{nope}}'); assert.deepEqual(r.missing, ['why_school', 'nope']);
+});
+test('a value containing $& is inserted as written', () => assert.equal(OU.fill('{{school}}', { school: 'A $& B' }).text, 'A $& B'));
+test('CSV handles quotes, commas, line breaks and a BOM', () => assert.deepEqual(OU.parseCSV('\uFEFFa,b\r\n"x, ""y""","1\n2"\r\n\r\n'), [['a', 'b'], ['x, "y"', '1\n2']]));
+
+const H = OU.COLUMNS.join(',') + '\n'; let n = 0; const id = () => 'n' + ++n;
+test('import adds, updates and keeps personal notes', () => {
+  const old = [{ id: '1', school: 'X U', coach_name: 'Al Fox', email: 'fox@x.edu', sport: 'Football', title: 'Old', why: 'keep me' }];
+  const p = OU.planImport(H + 'X U,FCS,C,FL,Football,Al Fox,New title,FOX@x.edu,https://x.edu,2026-12-21\nY U,D2,C,GA,Football,Bo Ray,HC,bo@y.edu,,', old, id);
+  assert.equal(p.add.length, 1); assert.equal(p.update.length, 1);
+  assert.equal(p.update[0].why, 'keep me'); assert.equal(p.update[0].title, 'New title'); assert.equal(old[0].title, 'Old');
+});
+test('importing the same file twice changes nothing the second time', () => {
+  const csv = H + 'Y U,D2,C,GA,Football,Bo Ray,HC,bo@y.edu,,';
+  const again = OU.planImport(csv, OU.planImport(csv, [], id).add, id);
+  assert.deepEqual([again.add.length, again.update.length, again.same], [0, 0, 1]);
+});
+test('coaches sharing one office address stay separate people', () => assert.equal(OU.planImport(H + 'Y,,,,F,Bo Ray,,fb@y.edu,,\nY,,,,F,Cy Orr,,fb@y.edu,,', [], id).add.length, 2));
+test('a bad address is dropped but the coach is kept', () => {
+  const p = OU.planImport(H + 'Y,,,,F,Bo Ray,,bo at y,,', [], id);
+  assert.equal(p.add[0].email, undefined); assert.equal(p.noEmail, 1); assert.equal(p.skipped.length, 1);
+});
+test('a file with the wrong columns is refused', () => assert.ok(OU.planImport('foo,bar\n1,2', [], id).error));
+test('export and import round trip, with formulas made safe', () => {
+  const c = { school: 'A, "B"', coach_name: '=HYPERLINK(1)', email: 'a@b.edu' };
+  assert.deepEqual(OU.parseCSV(OU.toCSV([c]))[1].slice(0, 1), ['A, "B"']); assert.match(OU.toCSV([c]), /'=HYPERLINK/);
+});
