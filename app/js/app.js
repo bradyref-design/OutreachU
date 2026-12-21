@@ -12,6 +12,9 @@ const VIEWS = { today: 'Today', coaches: 'Coaches', cadences: 'Cadences', profil
 const TYPES = { email: 'Email', call: 'Call', social: 'Social', task: 'Task' };
 const STAGES = { replied: 'Replied', talking: 'Talking', visit: 'Camp or visit', offer: 'Offer', closed: 'Not a fit' };
 const PAGE = 50;
+const EMAIL = { posted: 'On the school website', confirmed: 'Confirmed, the coach replied', shared: 'Shared office address', guessed: 'Guess, may not reach anyone', bounced: 'Bounced, does not work' };
+const emailTag = c => !c.email ? '' : { guessed: '<span class="tag guess">Guess</span>', shared: '<span class="tag">Shared office</span>', bounced: '<span class="tag late">Bounced</span>' }[c.email_status] || '';
+const canEmail = c => !!c?.email && c.email_status !== 'bounced';
 let ui = { task: null, cadence: null, step: null, drafts: {}, f: {}, page: 1, picked: [], form: null };
 let state = 'loading', problem = '', plan = null, lastUndo = null, toastTimer;
 
@@ -91,24 +94,28 @@ function composer(t) {
   <div id="ready">${ready(t, m)}</div></section>`;
 }
 function ready(t, m = message(t)) {
-  const mail = t.step.type === 'email', c = t.coach, off = mail && (m.missing.length || !c.email) ? ' off" aria-disabled="true" tabindex="-1' : '';
+  const mail = t.step.type === 'email', c = t.coach, off = mail && (m.missing.length || !canEmail(c)) ? ' off" aria-disabled="true" tabindex="-1' : '';
   const names = m.missing.map(k => OU.FIELDS[k] || k), fixProfile = m.missing.some(k => !/^(coach|school|why)/.test(k));
   const href = t.step.reply ? `https://mail.google.com/mail/u/0/#search/${encodeURIComponent('to:' + c.email)}` : `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(c.email || '')}&su=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
   return `<div class="stackv">${mail && !c.email ? `<p class="warn">There is no email address for this coach. Add one in Coach details.</p>` : ''}
+  ${!mail || !c.email ? '' : c.email_status === 'guessed' ? `<div class="note guess"><span><strong>This email is a guess.</strong> ${esc(c.email)} follows the school's usual pattern, but it isn't posted anywhere, so it may not reach anyone. If it comes back as undeliverable, tell us here.</span><button data-act="bounced">It bounced</button></div>` : c.email_status === 'shared' ? `<div class="note"><span><strong>This goes to a shared office inbox.</strong> ${esc(c.email)} is read by the whole program, so keep the coach's name in the message.</span></div>` : c.email_status === 'bounced' ? '<p class="warn">This address bounced. Add a working one in Coach details.</p>' : ''}
   ${names.length ? `<p class="warn">Still blank: ${esc(names.join(', '))}. ${fixProfile ? 'Fill it in on your <a href="#profile">profile</a>, or edit' : 'Fill it in, or edit'} the message.</p>` : ''}
   ${mail && t.step.reply ? '<p class="soft">This is a follow-up. Copy it, open your last email to this coach and reply there, so the coach sees one conversation.</p>' : ''}
   <div class="row">${mail ? (t.step.reply ? `<button data-act="copy">Copy message</button><a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Find the thread in Gmail</a>` : `<a class="btn${off}" href="${esc(href)}" target="_blank" rel="noopener">Open in Gmail</a><button data-act="copy">Copy</button>`) : ''}
   ${t.step.type === 'call' && c.phone ? `<a class="btn" href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}
-  <button class="primary" data-act="sent"${off && names.length ? ' disabled' : ''}>${mail ? 'I sent it' : 'Done'}</button></div>
+  <button class="primary" data-act="sent"${off ? ' disabled' : ''}>${mail ? 'I sent it' : 'Done'}</button></div>
   <div class="row"><button class="quiet" data-act="replied">Coach replied</button><button class="quiet" data-act="later">Do it tomorrow</button><button class="quiet" data-act="skip">Skip this step</button></div></div>`;
 }
 
+const EMAIL_FILTER = { sure: 'Posted or confirmed', shared: 'Shared office', guessed: 'Guesses', bounced: 'Bounced', none: 'No email' };
+const emailKind = c => !c.email ? 'none' : ['shared', 'guessed', 'bounced'].includes(c.email_status) ? c.email_status : 'sure';
 const FILTERS = { division: 'All divisions', conference: 'All conferences', state: 'All states', sport: 'All sports' };
 function filtered() {
   const f = ui.f, q = (f.q || '').toLowerCase().trim(), by = {};
   Store.all('enrollment').forEach(e => (by[e.coachId] ??= []).push(e));
   return Store.all('coach').filter(c => Object.keys(FILTERS).every(k => !f[k] || c[k] === f[k])
     && (!f.role || (f.role === 'st' ? OU.isSpecialTeams(c) : f.role === 'hc' ? /head coach/i.test(c.title) && !/(assistant|associate) head/i.test(c.title) : /recruit|personnel/i.test(c.title)))
+    && (!f.email || emailKind(c) === f.email)
     && (!q || [c.coach_name, c.school, c.title, c.email, c.conference].join(' ').toLowerCase().includes(q)))
     .map(c => ({ c, s: status(c, by[c.id] || []) })).filter(x => !f.status || x.s[0] === f.status)
     .sort((a, b) => a.c.school.localeCompare(b.c.school) || (a.c.coach_name || '').localeCompare(b.c.coach_name || ''));
@@ -120,12 +127,13 @@ function coachesView() {
   `<div class="filters"><input id="q" type="search" data-in="q" aria-label="Search coaches" placeholder="Search name, school or title" value="${esc(f.q)}">
   <select id="f-role" data-filter="role" aria-label="Role">${opt('', 'All roles', f.role)}${opt('st', 'Special teams', f.role)}${opt('hc', 'Head coaches', f.role)}${opt('rc', 'Recruiting staff', f.role)}</select>
   ${Object.entries(FILTERS).map(([k, all0]) => { const vals = [...new Set(all.map(c => c[k]).filter(Boolean))].sort(); return vals.length > 1 ? `<select id="f-${k}" data-filter="${k}" aria-label="${k}">${opt('', all0, f[k])}${vals.map(v => opt(v, v, f[k])).join('')}</select>` : ''; }).join('')}
+  <select id="f-email" data-filter="email" aria-label="Email type">${opt('', 'Any email', f.email)}${Object.entries(EMAIL_FILTER).map(([k, v]) => opt(k, v, f.email)).join('')}</select>
   <select id="f-status" data-filter="status" aria-label="Status">${opt('', 'Any status', f.status)}${Object.entries({ new: 'Not contacted', active: 'In a cadence', done: 'No reply yet', ...STAGES }).map(([k, v]) => opt(k, v, f.status)).join('')}</select></div><div id="rows">${rows()}</div>`;
 }
 function rows() {
   const list = filtered(), shown = list.slice(0, ui.page * PAGE), picked = new Set(ui.picked), every = list.length && list.every(x => picked.has(x.c.id));
   return `<div class="bar"><label class="check"><input type="checkbox" id="all" data-act-change="all"${every ? ' checked' : ''}> ${picked.size ? `${picked.size} selected` : `Select all ${list.length}`}</label>${picked.size ? `<button class="primary" data-act="enroll">Add to cadence</button><button class="quiet" data-act="unpick">Clear</button><button class="quiet danger" data-act="delete-coaches">Delete</button>` : ''}<button class="quiet push" data-act="export">Export list</button></div>
-  ${shown.map(({ c, s }) => `<div class="coach"><input type="checkbox" data-pick="${c.id}" aria-label="Select ${esc(c.coach_name || c.school)}"${picked.has(c.id) ? ' checked' : ''}><div><button class="open" data-act="coach" data-id="${c.id}">${esc(c.coach_name || 'Name unknown')}</button><small>${esc(c.title)}</small></div><div>${esc(c.school)}<small>${esc([c.division, c.conference, c.state].filter(Boolean).join(' · '))}</small></div><div class="soft">${c.email ? esc(c.email) : 'No email yet'}</div><div class="tagcell"><span class="tag ${s[2]}">${s[1]}</span></div></div>`).join('') || '<p class="loading">No coaches match. Clear a filter or try another search.</p>'}
+  ${shown.map(({ c, s }) => `<div class="coach"><input type="checkbox" data-pick="${c.id}" aria-label="Select ${esc(c.coach_name || c.school)}"${picked.has(c.id) ? ' checked' : ''}><div><button class="open" data-act="coach" data-id="${c.id}">${esc(c.coach_name || 'Name unknown')}</button><small>${esc(c.title)}</small></div><div>${esc(c.school)}<small>${esc([c.division, c.conference, c.state].filter(Boolean).join(' · '))}</small></div><div class="soft">${c.email ? `${esc(c.email)} ${emailTag(c)}` : 'No email yet'}</div><div class="tagcell"><span class="tag ${s[2]}">${s[1]}</span></div></div>`).join('') || '<p class="loading">No coaches match. Clear a filter or try another search.</p>'}
   ${list.length > shown.length ? `<p class="row" style="padding:16px 0"><button data-act="more">Show ${Math.min(PAGE, list.length - shown.length)} more</button><span class="soft">Showing ${shown.length} of ${list.length}</span></p>` : ''}`;
 }
 
@@ -193,7 +201,7 @@ function open(name, arg, values) {
   if (values) for (const [k, v] of Object.entries(values)) { const el = dialog.querySelector(`[name="${k}"]`); if (el) el.value = v; }
 }
 const CF = [['coach_name', 'Coach name'], ['title', 'Title'], ['school', 'School'], ['email', 'Email'], ['phone', 'Phone'], ['sport', 'Sport'], ['division', 'Division'], ['conference', 'Conference'], ['state', 'State'], ['source_url', 'Web page this came from']];
-const coachForm = c => `<div class="two">${CF.map(([k, l]) => `<label>${l}<input name="${k}" value="${esc(c[k])}"${k === 'school' ? ' required' : ''}></label>`).join('')}</div><label>Why this school? One sentence for your emails<input name="why" value="${esc(c.why)}"></label><p class="warn" id="form-error"></p>`;
+const coachForm = c => `<div class="two">${CF.map(([k, l]) => `<label>${l}<input name="${k}" value="${esc(c[k])}"${k === 'school' ? ' required' : ''}></label>`).join('')}<label>How sure is the email?<select name="email_status">${opt('', 'Added by hand', c.email_status)}${Object.entries(EMAIL).map(([k, v]) => opt(k, v, c.email_status)).join('')}</select></label></div><label>Why this school? One sentence for your emails<input name="why" value="${esc(c.why)}"></label><p class="warn" id="form-error"></p>`;
 const DIALOGS = {
   coach(id) {
     const c = id ? Store.get('coach', id) : { sport: profile().sport || 'Football' }; if (!c) return '';
@@ -208,9 +216,10 @@ const DIALOGS = {
   import: () => `<div class="body">${top('Import a coach list', 'Use a CSV file with a column for school, and one for coach_name or email.')}<label>Choose a CSV file<input type="file" id="file" accept=".csv,.tsv,.txt,text/csv"></label><label>Or paste the rows here<textarea id="paste" name="paste" rows="5"></textarea></label><div><button data-act="check-paste">Check pasted rows</button></div><div id="plan"></div></div>`,
   enroll() {
     const list = cadences(); if (!list.length) return `<div class="body">${top('Choose a cadence first', 'Pick a template or build your own, then come back and add these coaches.')}<div><a class="btn primary" href="#cadences" data-act="close">Go to cadences</a></div></div>`;
-    const ok = eligible(), skip = ui.picked.length - ok.length;
+    const ok = eligible(), skip = ui.picked.length - ok.length, guesses = ok.filter(c => c.email_status === 'guessed').length;
     return `<form data-form="enroll">${top(`Add ${plural(ok.length, 'coach', 'coaches')} to a cadence`)}
-    ${skip ? `<p class="note">${plural(skip, 'coach', 'coaches')} will be left out because they have no email, are already in a cadence, have replied, or share an address with someone already being contacted.</p>` : ''}
+    ${skip ? `<p class="note">${plural(skip, 'coach', 'coaches')} will be left out because they have no working email, are already in a cadence, have replied, or share an address with someone already being contacted.</p>` : ''}
+    ${guesses ? `<div class="note guess"><span><strong>${guesses === 1 ? '1 of these emails is a guess' : `${guesses} of these emails are guesses`}</strong> and may not reach anyone. Too many bounced emails can also push your other messages into spam.</span><label class="check"><input type="checkbox" name="guesses" checked> Include the guesses</label></div>` : ''}
     <label>Cadence<select name="cadence">${list.map(c => opt(c.id, `${c.name} (${plural(c.steps.length, 'step')})`, ui.cadence)).join('')}</select></label>
     <div class="two"><label>First day<input type="date" name="start" min="${OU.today()}" value="${OU.today()}" required></label><label>New coaches each day, at most<input type="number" name="per" min="1" max="50" value="5" required></label></div>
     <p class="soft">Coaches can tell a mass email. A small number each day leaves you time to make each one personal.</p><div><button class="primary"${ok.length ? '' : ' disabled'}>Add to cadence</button></div></form>`;
@@ -224,11 +233,11 @@ const DIALOGS = {
 function eligible() {
   const live = new Set(Store.all('enrollment').filter(e => e.status === 'active').map(e => e.coachId)), used = new Set();
   live.forEach(id => { const e = Store.get('coach', id)?.email; if (e) used.add(e.toLowerCase()); });
-  return ui.picked.map(id => Store.get('coach', id)).filter(c => { const e = c?.email?.toLowerCase(); if (!e || live.has(c.id) || c.stage || used.has(e)) return false; used.add(e); return true; });
+  return ui.picked.map(id => Store.get('coach', id)).filter(c => { const e = c?.email?.toLowerCase(); if (!canEmail(c) || live.has(c.id) || c.stage || used.has(e)) return false; used.add(e); return true; });
 }
 function showPlan(text) {
   plan = OU.planImport(text, Store.all('coach'), uid);
-  $('#plan').innerHTML = plan.error ? `<p class="warn">${esc(plan.error)}</p>` : `<div class="stackv"><h3>${plural(plan.add.length, 'new coach', 'new coaches')}, ${plan.update.length} to update, ${plan.same} already up to date</h3>${plan.noEmail ? `<p class="soft">${plural(plan.noEmail, 'coach has', 'coaches have')} no email address. They are kept in your list, but can't join a cadence until you add one.</p>` : ''}${plan.skipped.length ? `<details><summary>${plural(plan.skipped.length, 'row')} to check</summary><ul>${plan.skipped.slice(0, 50).map(s => `<li>Line ${s.line}: ${esc(s.why)}</li>`).join('')}</ul></details>` : ''}<div><button class="primary" data-act="do-import"${plan.add.length + plan.update.length ? '' : ' disabled'}>Import</button></div></div>`;
+  $('#plan').innerHTML = plan.error ? `<p class="warn">${esc(plan.error)}</p>` : `<div class="stackv"><h3>${plural(plan.add.length, 'new coach', 'new coaches')}, ${plan.update.length} to update, ${plan.same} already up to date</h3>${plan.noEmail ? `<p class="soft">${plural(plan.noEmail, 'coach has', 'coaches have')} no email address. They are kept in your list, but can't join a cadence until you add one.</p>` : ''}${plan.guessed ? `<p class="note guess">${plural(plan.guessed, 'email is a guess', 'emails are guesses')} and may not reach anyone. They are marked in your list.</p>` : ''}${plan.shared ? `<p class="soft">${plural(plan.shared, 'coach uses', 'coaches use')} a shared office address.</p>` : ''}${plan.skipped.length ? `<details><summary>${plural(plan.skipped.length, 'row')} to check</summary><ul>${plan.skipped.slice(0, 50).map(s => `<li>Line ${s.line}: ${esc(s.why)}</li>`).join('')}</ul></details>` : ''}<div><button class="primary" data-act="do-import"${plan.add.length + plan.update.length ? '' : ' disabled'}>Import</button></div></div>`;
 }
 
 /* ---- Actions ---- */
@@ -258,7 +267,8 @@ const ACT = {
   copy() { const t = current(); if (t) copy(message(t).body); },
   sent: () => finish(false), skip: () => finish(true),
   later() { const t = current(); if (t) change('Moved to tomorrow', () => { edit('enrollment', t.enr.id, { snooze: OU.addDays(OU.today(), 1) }); ui.task = null; }); },
-  replied() { const t = current(); if (t) change('Great. Their cadence has stopped so you can answer in person.', () => { edit('enrollment', t.enr.id, { status: 'replied' }); edit('coach', t.coach.id, { stage: 'replied', replied: true, log: logged(t.coach, 'Coach replied') }); ui.task = null; }); },
+  replied() { const t = current(); if (t) change('Great. Their cadence has stopped so you can answer in person.', () => { edit('enrollment', t.enr.id, { status: 'replied' }); edit('coach', t.coach.id, { stage: 'replied', replied: true, log: logged(t.coach, 'Coach replied'), ...(t.step.type === 'email' && t.coach.email_status === 'guessed' ? { email_status: 'confirmed' } : {}) }); ui.task = null; }); },
+  bounced() { const t = current(); if (t) change('Marked as bounced. This coach is out of the cadence until you add a working email.', () => { edit('enrollment', t.enr.id, { status: 'stopped' }); edit('coach', t.coach.id, { email_status: 'bounced', log: logged(t.coach, `Email bounced: ${t.coach.email}`) }); ui.task = null; }); },
   coach: b => open('coach', b.dataset.id), 'new-coach': () => open('coach'), import: () => open('import'), enroll: () => open('enroll'), preview: b => open('preview', b.dataset.id),
   unenroll(b) { dialog.close(); change('Taken out of the cadence', () => edit('enrollment', b.dataset.id, { status: 'stopped' })); },
   unpick() { ui.picked = []; refreshRows(); }, more() { ui.page++; refreshRows(); },
@@ -269,7 +279,7 @@ const ACT = {
     try { await d.save({ filename: `outreachu-coaches-${OU.today()}.csv`, data: csv }); } catch (e) { toast('The list was not saved.'); }
   },
   'check-paste': () => showPlan($('#paste').value),
-  'do-import'() { const p = plan; if (!p || p.error) return; plan = null; dialog.close(); change(`${plural(p.add.length, 'coach', 'coaches')} added, ${p.update.length} updated`, () => { p.add.forEach(c => Store.put('coach', c)); p.update.forEach(c => Store.put('coach', { ...Store.get('coach', c.id), ...c })); ui.f = {}; ui.page = 1; }); },
+  'do-import'() { const p = plan; if (!p || p.error) return; plan = null; dialog.close(); change(`${plural(p.add.length, 'coach', 'coaches')} added, ${p.update.length} updated`, () => { p.add.forEach(c => Store.put('coach', c)); p.update.forEach(c => Store.put('coach', c)); ui.f = {}; ui.page = 1; }); },
   cadence(b) { ui.cadence = b.dataset.id; ui.step = null; render(); },
   'use-template': b => addCadence(copyTemplate(TEMPLATES[+b.dataset.i], uid)),
   'new-cadence': () => addCadence({ id: uid(), name: 'New cadence', steps: [{ id: uid(), day: 1, type: 'email', subject: '', body: 'Coach {{coach_last_name}},\n\n' }] }),
@@ -297,10 +307,13 @@ document.addEventListener('submit', e => {
     change(old ? 'Coach saved' : 'Coach added', () => {
       const next = { ...old, ...c, id: id || uid() }; if (note) next.log = logged(next, note);
       if (c.stage && c.stage !== old?.stage) { next.log = logged(next, `Moved to ${STAGES[c.stage]}`); if (c.stage !== 'closed') next.replied = true; const a = activeFor(id); if (a) edit('enrollment', a.id, { status: 'replied' }); }
+      if (old && c.email !== (old.email || '') && c.email_status === (old.email_status || '')) next.email_status = ''; // a newly typed address doesn't inherit the old one's label
+      if (!next.email_status) delete next.email_status;
+      if (next.email_status === 'bounced') { const a = activeFor(id); if (a) edit('enrollment', a.id, { status: 'stopped' }); }
       Store.put('coach', next); });
   }
   if (f.dataset.form === 'enroll') {
-    const list = eligible(), starts = OU.staggerStarts(list.length, v.start, +v.per); dialog.close();
+    const list = eligible().filter(c => v.guesses || !f.elements.guesses || c.email_status !== 'guessed'), starts = OU.staggerStarts(list.length, v.start, +v.per); dialog.close();
     change(`${plural(list.length, 'coach', 'coaches')} added to the cadence`, () => { list.forEach((c, i) => Store.put('enrollment', { id: uid(), coachId: c.id, cadenceId: v.cadence, start: starts[i], status: 'active', done: [] })); ui.picked = []; });
     location.hash = 'today';
   }
@@ -335,7 +348,7 @@ addEventListener('pagehide', settle);
 addEventListener('hashchange', () => { settle(); if (dialog.open) dialog.close(); render(); scrollTo(0, 0); });
 dialog.addEventListener('close', () => { ui.form = null; plan = null; });
 dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
-addEventListener('claude:export', e => { if (view() === 'coaches') e.detail.setRows('#rows', filtered().map(({ c, s }) => ({ Coach: c.coach_name, Title: c.title, School: c.school, Division: c.division, Conference: c.conference, State: c.state, Email: c.email, Status: s[1], Source: c.source_url }))); });
+addEventListener('claude:export', e => { if (view() === 'coaches') e.detail.setRows('#rows', filtered().map(({ c, s }) => ({ Coach: c.coach_name, Title: c.title, School: c.school, Division: c.division, Conference: c.conference, State: c.state, Email: c.email, 'Email type': EMAIL[c.email_status] || '', Status: s[1], Source: c.source_url }))); });
 
 /* A new version of the page reloads it: carry over what was on screen. */
 function keep() { window.claude?.hot?.snapshot(() => { const f = dialog.open && dialog.querySelector('form'); return { ui, values: f ? Object.fromEntries(new FormData(f)) : null }; }); }

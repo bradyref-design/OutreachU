@@ -69,7 +69,9 @@
   }
 
   /* ---- Coaches and CSV ---- */
-  const COLUMNS = ['school', 'division', 'conference', 'state', 'sport', 'coach_name', 'title', 'email', 'source_url', 'collected_on'];
+  const COLUMNS = ['school', 'division', 'conference', 'state', 'sport', 'coach_name', 'title', 'email', 'source_url', 'collected_on', 'email_status'];
+  // How far an address can be trusted. No status means a person typed it in.
+  const EMAIL_STATUS = ['posted', 'guessed', 'shared', 'none', 'confirmed', 'bounced'];
   const validEmail = s => /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[a-z]{2,}$/i.test(s || '');
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -100,6 +102,20 @@
     c.coach_name && c.school && `n|${norm(c.school)}|${norm(c.coach_name)}|${norm(c.sport)}`
   ].filter(Boolean);
 
+  // Merges an imported row into a saved coach. A weaker address never replaces a better one,
+  // and a guess that already bounced does not come back.
+  function mergeCoach(old, row) {
+    const next = { ...old, ...row, id: old.id };
+    const same = row.email && old.email && row.email.toLowerCase() === old.email.toLowerCase();
+    const weak = !row.email || row.email_status === 'guessed' || row.email_status === 'shared';
+    const settled = old.email && old.email_status !== 'guessed' && old.email_status !== 'bounced';
+    const keep = !row.email ? !!old.email : same ? ['confirmed', 'bounced'].includes(old.email_status) || (weak && old.email_status === 'posted') || !row.email_status
+      : weak && settled && !(old.email_status === 'shared' && row.email_status === 'shared');
+    if (keep) { next.email = old.email; if (old.email_status) next.email_status = old.email_status; else delete next.email_status; }
+    else if (row.email && !row.email_status) delete next.email_status;
+    return next;
+  }
+
   // Compares a CSV with the coaches already saved. Changes nothing itself.
   function planImport(text, existing, makeId) {
     const rows = parseCSV(text);
@@ -107,7 +123,7 @@
     const head = rows[0].map(h => { const k = h.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''); return COLUMNS.includes(k) ? k : ALIAS[k] || ''; });
     if (!head.includes('school') || !(head.includes('coach_name') || head.includes('email')))
       return { error: 'This file needs a "school" column and a "coach_name" or "email" column.' };
-    const index = new Map(), out = { add: [], update: [], same: 0, skipped: [], noEmail: 0 }, touched = new Map();
+    const index = new Map(), out = { add: [], update: [], same: 0, skipped: [], noEmail: 0, guessed: 0, shared: 0 }, touched = new Map();
     existing.forEach(c => personKeys(c).forEach(k => index.set(k, c)));
     rows.slice(1).forEach((r, i) => {
       const c = {};
@@ -115,12 +131,16 @@
       if (!c.school || !(c.coach_name || c.email)) { out.skipped.push({ line: i + 2, why: 'no school, or no coach name or email' }); return; }
       if (c.email) c.email = c.email.replace(/^mailto:/i, '');
       if (c.email && !validEmail(c.email)) { out.skipped.push({ line: i + 2, why: `"${c.email}" is not a full email address, so the coach was kept without one`, kept: true }); delete c.email; }
-      if (!c.email) out.noEmail++;
+      if (c.email_status) { c.email_status = c.email_status.toLowerCase(); if (!EMAIL_STATUS.includes(c.email_status)) delete c.email_status; }
+      if (!c.email) { delete c.email_status; out.noEmail++; }
+      else if (c.email_status === 'none') delete c.email_status;
+      if (c.email_status === 'guessed') out.guessed++;
+      if (c.email_status === 'shared') out.shared++;
       const old = personKeys(c).map(k => index.get(k)).find(Boolean);
       if (!old) { c.id = makeId(); out.add.push(c); touched.set(c.id, c); personKeys(c).forEach(k => index.set(k, c)); return; }
-      if (!Object.keys(c).some(k => c[k] !== old[k])) { out.same++; return; }
-      if (touched.has(old.id)) { Object.assign(touched.get(old.id), c, { id: old.id }); return; }
-      const merged = { ...old, ...c, id: old.id };
+      const merged = mergeCoach(old, c);
+      if (!Object.keys({ ...old, ...merged }).some(k => merged[k] !== old[k])) { out.same++; return; }
+      if (touched.has(old.id)) { const t = touched.get(old.id); if (!merged.email_status) delete t.email_status; Object.assign(t, merged); return; }
       out.update.push(merged); touched.set(old.id, merged); personKeys(merged).forEach(k => index.set(k, merged));
     });
     return out;
@@ -133,5 +153,5 @@
 
   const isSpecialTeams = c => /special|kick|punt|snap/i.test(c.title || '');
 
-  return { today, addDays, daysBetween, sortSteps, nextStep, staggerStarts, FIELDS, lastName, mergeValues, fill, COLUMNS, validEmail, parseCSV, planImport, toCSV, isSpecialTeams };
+  return { today, addDays, daysBetween, sortSteps, nextStep, staggerStarts, FIELDS, lastName, mergeValues, fill, COLUMNS, EMAIL_STATUS, mergeCoach, validEmail, parseCSV, planImport, toCSV, isSpecialTeams };
 });

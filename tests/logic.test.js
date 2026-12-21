@@ -51,3 +51,23 @@ test('export and import round trip, with formulas made safe', () => {
   const c = { school: 'A, "B"', coach_name: '=HYPERLINK(1)', email: 'a@b.edu' };
   assert.deepEqual(OU.parseCSV(OU.toCSV([c]))[1].slice(0, 1), ['A, "B"']); assert.match(OU.toCSV([c]), /'=HYPERLINK/);
 });
+
+const row = (email, st) => `${OU.COLUMNS.join(',')}\nX U,FCS,C,FL,Football,Al Fox,ST,${email},,,${st}`;
+const reimport = (old, email, st) => { const c = { id: '1', school: 'X U', division: 'FCS', conference: 'C', state: 'FL', sport: 'Football', coach_name: 'Al Fox', title: 'ST', ...old }; const p = OU.planImport(row(email, st), [c], id); assert.equal(p.add.length, 0); const r = p.update[0] || c; return [r.email, r.email_status]; };
+test('email status is imported and counted, and is optional', () => {
+  const p = OU.planImport(row('a@x.edu', 'Guessed'), [], id);
+  assert.deepEqual([p.add[0].email_status, p.guessed], ['guessed', 1]);
+  assert.equal(OU.planImport(row('', 'none'), [], id).add[0].email_status, undefined);
+  assert.equal(OU.planImport('school,coach_name,email\nX,Al Fox,a@x.edu', [], id).add[0].email_status, undefined);
+});
+test('a guess never replaces a better address', () => {
+  assert.deepEqual(reimport({ email: 'real@x.edu', email_status: 'posted' }, 'g@x.edu', 'guessed'), ['real@x.edu', 'posted']);
+  assert.deepEqual(reimport({ email: 'typed@x.edu' }, 'g@x.edu', 'guessed'), ['typed@x.edu', undefined]);
+  assert.deepEqual(reimport({ email: 'real@x.edu', email_status: 'posted' }, 'real@x.edu', 'guessed'), ['real@x.edu', 'posted']);
+  assert.deepEqual(reimport({ email: 'ok@x.edu', email_status: 'confirmed' }, '', 'none'), ['ok@x.edu', 'confirmed']);
+});
+test('a posted address replaces a guess, and a bounced guess stays bounced', () => {
+  assert.deepEqual(reimport({ email: 'g@x.edu', email_status: 'guessed' }, 'real@x.edu', 'posted'), ['real@x.edu', 'posted']);
+  assert.deepEqual(reimport({ email: 'g@x.edu', email_status: 'bounced' }, 'g@x.edu', 'guessed'), ['g@x.edu', 'bounced']);
+  assert.deepEqual(reimport({ email: 'g@x.edu', email_status: 'bounced' }, 'h@x.edu', 'guessed'), ['h@x.edu', 'guessed']);
+});

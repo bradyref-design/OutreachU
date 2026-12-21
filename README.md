@@ -14,7 +14,9 @@ OutreachU helps high school athletes run structured outreach to college coaches:
 
 ## Coach list format
 
-`school, division, conference, state, sport, coach_name, title, email, source_url, collected_on`
+`school, division, conference, state, sport, coach_name, title, email, source_url, collected_on, email_status`
+
+`email_status` is optional: `posted`, `guessed`, `shared` or `none`. The app also writes `confirmed` (the coach replied) and `bounced`. A guess never replaces a posted address, and a guess that bounced does not come back on the next import.
 
 Importing the same list again updates coaches and never overwrites notes, stage or "why this school".
 
